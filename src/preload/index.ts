@@ -11,6 +11,9 @@ const bridge: AfiBridge = {
   saveSettings: (s: Partial<Settings>) => ipcRenderer.invoke("afi:settings:save", s),
   status: () => ipcRenderer.invoke("afi:status"),
   hide: () => ipcRenderer.invoke("afi:hide"),
+  saveApiKey: (key) => ipcRenderer.invoke("afi:apikey:save", key),
+  clearApiKey: () => ipcRenderer.invoke("afi:apikey:clear"),
+  openExternal: (url) => ipcRenderer.invoke("afi:open-external", url),
   onEvent(cb) {
     const h = (_e: IpcRendererEvent, ev: AgentEvent) => cb(ev);
     ipcRenderer.on("afi:event", h);

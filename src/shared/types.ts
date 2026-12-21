@@ -13,6 +13,8 @@ export interface Settings {
   defaultCwd: string;
   /** Optional path to a whisper.cpp ggml model (for voice input). */
   whisperModel: string;
+  /** Start Afi when the user logs in (packaged app only). */
+  openAtLogin: boolean;
 }
 
 /** Events the main process sends to the overlay while a task runs. */
@@ -37,6 +39,9 @@ export interface AfiBridge {
   saveSettings(s: Partial<Settings>): Promise<Settings>;
   status(): Promise<{ auth: "ok" | "missing"; voice: "ok" | "missing"; voiceHint: string }>;
   hide(): Promise<void>;
+  saveApiKey(key: string): Promise<{ ok: boolean; error?: string }>;
+  clearApiKey(): Promise<void>;
+  openExternal(url: string): Promise<void>;
   onEvent(cb: (e: AgentEvent) => void): () => void;
   onShown(cb: () => void): () => void;
 }

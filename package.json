@@ -9,15 +9,15 @@
     "build": "npm run build:main && npm run build:renderer",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.renderer.json",
     "start": "npm run build && electron .",
-    "smoke": "npm run build && node scripts/smoke.js && AFI_SMOKE=1 electron ."
+    "smoke": "npm run build && node scripts/smoke.js && AFI_SMOKE=1 electron .",
+    "build:speech": "mkdir -p build && swiftc -O native/afi-speech.swift -o build/afi-speech",
+    "dist": "npm run build && npm run build:speech && electron-builder --mac dmg --arm64"
   },
   "keywords": [],
-  "author": "",
+  "author": "Afi",
   "license": "ISC",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -26,7 +26,68 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.5"
+  },
+  "productName": "Afi",
+  "build": {
+    "appId": "com.afi.assistant",
+    "productName": "Afi",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/afi-speech",
+        "to": "afi-speech"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "hardenedRuntime": false,
+      "identity": "-",
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSMicrophoneUsageDescription": "Afi listens when you click the microphone so you can talk to it.",
+        "NSSpeechRecognitionUsageDescription": "Afi turns what you say into text so it can act on it.",
+        "NSAppleEventsUsageDescription": "Afi controls other apps (like Terminal, Safari or Chrome) when you ask it to."
+      }
+    },
+    "dmg": {
+      "title": "Install Afi",
+      "contents": [
+        {
+          "x": 150,
+          "y": 190
+        },
+        {
+          "x": 390,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ],
+      "window": {
+        "width": 540,
+        "height": 380
+      }
+    }
   }
 }

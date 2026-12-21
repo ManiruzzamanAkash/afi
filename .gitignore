@@ -1,3 +1,6 @@
 node_modules/
 dist/
 .DS_Store
+release/
+build/afi-speech
+Afi-Installer.dmg

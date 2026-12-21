@@ -38,6 +38,53 @@ function reduce(items: Item[], e: AgentEvent): Item[] {
   }
 }
 
+const KEYS_URL = "https://platform.claude.com/settings/keys";
+
+/** First-run screen: connect Afi to Claude without a terminal. */
+function Setup({ onDone }: { onDone: () => void }) {
+  const [key, setKey] = useState("");
+  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+
+  const connect = async () => {
+    setState({ busy: true });
+    const r = await window.afi.saveApiKey(key);
+    if (r.ok) onDone();
+    else setState({ busy: false, error: r.error });
+  };
+
+  return (
+    <div className="setup">
+      <h2>Welcome to Afi ✦</h2>
+      <p>Afi uses Claude to understand what you ask and do it on your Mac. Connect it once:</p>
+      <ol>
+        <li>
+          Sign in to the Claude Console (free to create) and make an API key.{" "}
+          <button onClick={() => window.afi.openExternal(KEYS_URL)}>Get my API key</button>
+        </li>
+        <li>Copy the key (it starts with <code>sk-ant-</code>) and paste it here:</li>
+      </ol>
+      <div className="row">
+        <input
+          type="password"
+          autoFocus
+          placeholder="sk-ant-…"
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && key && connect()}
+        />
+        <button className="primary" disabled={!key || state.busy} onClick={connect}>
+          {state.busy ? "Checking…" : "Connect"}
+        </button>
+      </div>
+      {state.error && <div className="error">{state.error}</div>}
+      <p className="fine">
+        The key is stored in your Mac's Keychain and only sent to Claude. Usage is billed to your Console account; add
+        credits under Billing there if Afi says your balance is too low.
+      </p>
+    </div>
+  );
+}
+
 export function App() {
   const [items, setItems] = useState<Item[]>([]);
   const [input, setInput] = useState("");
@@ -150,11 +197,6 @@ export function App() {
         <button onClick={() => setShowSettings((s) => !s)} title="Settings">⚙</button>
       </div>
 
-      {status?.auth === "missing" && (
-        <div className="banner">
-          Not signed in to the Claude API. In a terminal run <code>ant auth login</code> (or set ANTHROPIC_API_KEY), then restart Afi.
-        </div>
-      )}
       {notice && <div className="banner">{notice}</div>}
 
       {showSettings && settings && (
@@ -177,6 +219,20 @@ export function App() {
             <input type="checkbox" checked={settings.speakReplies} onChange={(e) => save({ speakReplies: e.target.checked })} />
             Speak replies
           </label>
+          <label className="check">
+            <input type="checkbox" checked={settings.openAtLogin} onChange={(e) => save({ openAtLogin: e.target.checked })} />
+            Open Afi when I log in
+          </label>
+          <label className="check">
+            <button
+              onClick={async () => {
+                await window.afi.clearApiKey();
+                setStatus(await window.afi.status());
+              }}
+            >
+              Change Claude API key
+            </button>
+          </label>
           <label className="check danger">
             <input type="checkbox" checked={settings.autoApprove} onChange={(e) => save({ autoApprove: e.target.checked })} />
             Run risky actions without asking
@@ -184,6 +240,9 @@ export function App() {
         </div>
       )}
 
+      {status?.auth === "missing" ? (
+        <Setup onDone={async () => setStatus(await window.afi.status())} />
+      ) : (
       <div className="log">
         {items.length === 0 && (
           <div className="empty">
@@ -228,6 +287,7 @@ export function App() {
         })}
         <div ref={bottomRef} />
       </div>
+      )}
     </div>
   );
 }

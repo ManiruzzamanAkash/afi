@@ -16,10 +16,11 @@ export interface ModelClient {
 }
 
 export class AnthropicModel implements ModelClient {
-  private client = new Anthropic(); // ANTHROPIC_API_KEY, or an `ant auth login` profile
+  /** `makeClient` is called per request, so a newly saved key takes effect at once. */
+  constructor(private makeClient: () => Anthropic = () => new Anthropic()) {}
 
   async run(params: Omit<Params, "stream">, onText: (d: string) => void, signal: AbortSignal) {
-    const stream = this.client.beta.messages.stream(params, { signal });
+    const stream = this.makeClient().beta.messages.stream(params, { signal });
     stream.on("text", onText);
     return stream.finalMessage();
   }
@@ -188,7 +189,7 @@ function preview(out: ToolOutput): string {
 function describeError(err: unknown, signal: AbortSignal): string {
   if (signal.aborted) return "Stopped.";
   if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.CredentialsError) {
-    return "Not signed in to the Claude API. Run `ant auth login` (or set ANTHROPIC_API_KEY) and restart Afi.";
+    return "Afi isn't connected to Claude yet. Open ⚙ Settings and paste your Claude API key.";
   }
   if (err instanceof Anthropic.RateLimitError) return "Rate limited by the Claude API. Try again in a moment.";
   if (err instanceof Anthropic.APIError) return `Claude API error ${err.status}: ${err.message}`;

@@ -1,17 +1,23 @@
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, screen, session, Tray } from "electron";
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, screen, session, shell, Tray } from "electron";
 import type { AgentEvent } from "../shared/types";
 import { Agent, AnthropicModel } from "./agent";
 import { ConfigStore } from "./config";
-import { WhisperCpp } from "./stt";
+import { Credentials } from "./credentials";
+import { AppleSpeech, FirstAvailable, WhisperCpp } from "./stt";
 import { TOOLS, ToolRegistry } from "./tools";
 import { exec } from "./tools/exec";
 
-const config = new ConfigStore(path.join(app.getPath("userData")));
-const agent = new Agent(new AnthropicModel(), new ToolRegistry(TOOLS), () => config.get());
-const stt = new WhisperCpp(() => config.get().whisperModel);
+if (!app.requestSingleInstanceLock()) app.quit();
+
+const config = new ConfigStore(app.getPath("userData"));
+const credentials = new Credentials(app.getPath("userData"));
+const agent = new Agent(new AnthropicModel(() => credentials.client()), new ToolRegistry(TOOLS), () => config.get());
+// Apple's recognizer ships inside the packaged app; whisper.cpp is the fallback for development.
+const stt = new FirstAvailable([
+  new AppleSpeech(app.isPackaged ? path.join(process.resourcesPath, "afi-speech") : null),
+  new WhisperCpp(() => config.get().whisperModel),
+]);
 const pendingConfirms = new Map<string, (allow: boolean) => void>();
 
 let win: BrowserWindow | null = null;
@@ -92,11 +98,6 @@ function resetConversation(): void {
   agent.reset();
 }
 
-function hasCredentials(): boolean {
-  if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) return true;
-  return fs.existsSync(path.join(os.homedir(), ".config/anthropic"));
-}
-
 function wireIpc(): void {
   ipcMain.handle("afi:send", async (_e, text: string) => {
     if (agent.busy) return;
@@ -125,13 +126,24 @@ function wireIpc(): void {
     const before = config.get().hotkey;
     const next = config.update(patch);
     if (next.hotkey !== before) registerHotkey();
+    if ("openAtLogin" in patch) applyLoginItem();
     return next;
+  });
+  ipcMain.handle("afi:apikey:save", (_e, key: string) => credentials.save(key));
+  ipcMain.handle("afi:apikey:clear", () => credentials.clear());
+  ipcMain.handle("afi:open-external", (_e, url: string) => {
+    // Only the pages the setup screen links to.
+    if (url.startsWith("https://platform.claude.com/") || url.startsWith("https://claude.com/")) void shell.openExternal(url);
   });
   ipcMain.handle("afi:status", () => {
     const voice = stt.available();
-    return { auth: hasCredentials() ? "ok" : "missing", voice: voice.ok ? "ok" : "missing", voiceHint: voice.hint };
+    return { auth: credentials.has() ? "ok" : "missing", voice: voice.ok ? "ok" : "missing", voiceHint: voice.hint };
   });
   ipcMain.handle("afi:hide", () => win?.hide());
+}
+
+function applyLoginItem(): void {
+  if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: config.get().openAtLogin });
 }
 
 async function speakLastReply(): Promise<void> {
@@ -156,7 +168,9 @@ app.whenReady().then(() => {
   tray.on("click", toggleWindow);
 
   wireIpc();
+  applyLoginItem();
   const hotkeyOk = registerHotkey();
+  app.on("second-instance", showWindow);
 
   if (process.env.AFI_SMOKE) {
     const fail = (why: string) => {
@@ -170,10 +184,15 @@ app.whenReady().then(() => {
     win.webContents.once("did-finish-load", async () => {
       await new Promise((r) => setTimeout(r, 800));
       const ui = await win!.webContents.executeJavaScript(
-        `({ bridge: typeof window.afi?.send === "function", textarea: !!document.querySelector("textarea") })`,
+        `({ bridge: typeof window.afi?.send === "function", textarea: !!document.querySelector("textarea"), setup: !!document.querySelector(".setup") })`,
       );
       if (!ui.bridge || !ui.textarea) return fail(`ui ${JSON.stringify(ui)}`);
-      console.log(`[afi] smoke: overlay mounted, bridge ok, hotkey ${hotkeyOk ? "ok" : "failed"}`);
+      if (process.env.AFI_SMOKE_SHOT) {
+        win!.showInactive();
+        await new Promise((r) => setTimeout(r, 500));
+        require("node:fs").writeFileSync(process.env.AFI_SMOKE_SHOT, (await win!.webContents.capturePage()).toPNG());
+      }
+      console.log(`[afi] smoke: overlay mounted, bridge ok, setup screen ${ui.setup ? "shown" : "hidden"}, hotkey ${hotkeyOk ? "ok" : "failed"}`);
       app.exit(hotkeyOk ? 0 : 1);
     });
   } else {

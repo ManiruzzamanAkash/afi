@@ -4,45 +4,41 @@ Afi is a voice and text assistant for your Mac. Press **⌥ Space**, say or type
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how it is built.
 
-## Run it
+## Install (no terminal needed)
 
-1. **Sign in to the Claude API.** Afi uses the Claude API (billed to a Claude Console account, separate from claude.ai). The easiest way is a browser sign-in with Anthropic's CLI:
+1. Double-click **`Afi-Installer.dmg`** in this folder.
+2. Drag **Afi** onto **Applications**, then open Afi from Applications (or Launchpad).
+3. The first time, Afi shows a setup screen. Click **Get my API key**, sign in to the Claude Console, create a key, paste it into Afi and click **Connect**. That's it.
 
-   ```bash
-   brew install anthropics/tap/ant
-   ```
+Afi now lives in the menu bar as **✦ Afi** and starts when you log in. Press **⌥ Space** any time to talk to it, and **Esc** to stop a task or hide it.
 
-   ```bash
-   ant auth login
-   ```
+![Afi setup screen](docs/setup-screen.png)
 
-   Or set `ANTHROPIC_API_KEY` in the shell you start Afi from. (If you use Claude Code and it warns that its own `/login` is expiring, run `/login` there first, or Claude Code may switch to this Console sign-in and bill it.)
+**Voice:** click 🎙, speak, then click ■. Afi uses the Mac's built-in speech recognition, so there's nothing to install; macOS asks once for Microphone and Speech Recognition access.
 
-2. **Start Afi** from this folder:
+**If you copy the installer to another Mac**, macOS may say Afi "can't be opened" because it isn't signed with an Apple developer certificate. Right-click Afi in Applications, choose **Open**, then **Open** again. You only need to do this once.
 
-   ```bash
-   npm start
-   ```
+## Build from source (developers)
 
-   A `✦ Afi` item appears in the menu bar and the overlay opens. Press **⌥ Space** any time to show or hide it, **Esc** to stop a task or hide.
+```bash
+npm install
+```
 
-3. **Voice (optional).** Speech-to-text runs locally with whisper.cpp:
+```bash
+npm start
+```
 
-   ```bash
-   brew install whisper-cpp
-   ```
+```bash
+npm run dist
+```
 
-   ```bash
-   mkdir -p ~/.afi/models && curl -L -o ~/.afi/models/ggml-base.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
-   ```
-
-   Then click 🎙, speak, and click ■. Without it, macOS Dictation in the text box (press Fn twice) works too. Turn on **Speak replies** in ⚙ to hear answers.
+`npm start` runs Afi straight from the source. `npm run dist` builds the installer into `release/`. When running from source, Afi also picks up `ANTHROPIC_API_KEY` or an `ant auth login` sign-in, and voice uses whisper.cpp (`brew install whisper-cpp` plus a model in `~/.afi/models`) because Apple's recognizer only works inside the packaged app.
 
 ## macOS permissions
 
-The first time Afi does certain things, macOS asks for permission for **Electron** (the app name while running from source). Allow them in System Settings › Privacy & Security:
+The first time Afi does certain things, macOS asks for permission (for **Afi**, or **Electron** when running from source). Allow them, or turn them on later in System Settings › Privacy & Security:
 
-- **Microphone**, for voice input.
+- **Microphone** and **Speech Recognition**, for voice input.
 - **Screen Recording**, for the `screenshot` tool. Without it, macOS quietly returns a picture of just the wallpaper, so if Afi says it sees an empty desktop, grant this and restart Afi.
 - **Automation**, when it controls Terminal, Safari, Chrome and so on via AppleScript.
 - **Accessibility**, if you ask it to type or click through System Events.
@@ -73,4 +69,4 @@ Write a file in `src/main/tools/` with `defineTool({ name, description, schema, 
 
 ## Settings
 
-Stored in `~/Library/Application Support/afi/settings.json`: model (default `claude-opus-5-5`), effort (default `medium`; raise it for harder tasks), hotkey, default folder, speak replies, and "run risky actions without asking" (off by default; leave it off).
+Click ⚙ in Afi. Stored in `~/Library/Application Support/Afi/settings.json`: model (default `claude-opus-5-5`), effort (default `medium`; raise it for harder tasks), hotkey, default folder, speak replies, open at login, change API key, and "run risky actions without asking" (off by default; leave it off).

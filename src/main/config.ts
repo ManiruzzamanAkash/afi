@@ -11,6 +11,7 @@ const DEFAULTS: Settings = {
   autoApprove: false,
   defaultCwd: path.join(os.homedir(), "workspace"),
   whisperModel: "",
+  openAtLogin: true,
 };
 
 export class ConfigStore {

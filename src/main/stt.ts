@@ -17,10 +17,7 @@ const MODEL_DIRS = [
 ];
 
 const INSTALL_HINT =
-  "Voice needs whisper.cpp: run `brew install whisper-cpp`, then download a model, e.g. " +
-  "`mkdir -p ~/.afi/models && curl -L -o ~/.afi/models/ggml-base.en.bin " +
-  "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin`. " +
-  "Until then, use macOS Dictation in the text box (press Fn twice).";
+  "Voice input isn't available in this build. Use macOS Dictation in the text box instead (press Fn twice).";
 
 /** Local whisper.cpp (`whisper-cli`). Audio never leaves the Mac. */
 export class WhisperCpp implements SpeechToText {
@@ -58,5 +55,52 @@ export class WhisperCpp implements SpeechToText {
     } finally {
       fs.unlinkSync(file);
     }
+  }
+}
+
+/**
+ * Apple's built-in speech recognizer, through the small `afi-speech` helper
+ * bundled inside Afi.app. Needs no install; macOS asks once for permission.
+ * Only used in the packaged app, whose Info.plist carries the usage text macOS requires.
+ */
+export class AppleSpeech implements SpeechToText {
+  constructor(private helperPath: string | null) {}
+
+  available() {
+    const ok = !!this.helperPath && fs.existsSync(this.helperPath);
+    return { ok, hint: ok ? "" : "Apple speech helper not bundled (development build)." };
+  }
+
+  async transcribe(wav: Buffer): Promise<string> {
+    if (!this.helperPath) throw new Error("Apple speech helper missing");
+    const file = path.join(os.tmpdir(), `afi-voice-${Date.now()}.wav`);
+    fs.writeFileSync(file, wav);
+    try {
+      const r = await exec(this.helperPath, [file], { timeoutMs: 70_000 });
+      if (r.code !== 0) throw new Error(r.stderr.trim() || "Speech recognition failed");
+      return r.stdout.trim();
+    } finally {
+      fs.unlinkSync(file);
+    }
+  }
+}
+
+/** Uses the first engine that is available. */
+export class FirstAvailable implements SpeechToText {
+  constructor(private engines: SpeechToText[]) {}
+
+  private pick(): SpeechToText | undefined {
+    return this.engines.find((e) => e.available().ok);
+  }
+
+  available() {
+    const e = this.pick();
+    return e ? { ok: true, hint: "" } : this.engines[this.engines.length - 1].available();
+  }
+
+  transcribe(wav: Buffer): Promise<string> {
+    const e = this.pick();
+    if (!e) return Promise.reject(new Error(this.available().hint));
+    return e.transcribe(wav);
   }
 }
