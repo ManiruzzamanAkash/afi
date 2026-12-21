@@ -2,7 +2,11 @@
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
+/** "claude-code": the user's own Claude Code and its sign-in. "api": an API key. "": not chosen yet. */
+export type EngineKind = "" | "api" | "claude-code";
+
 export interface Settings {
+  engine: EngineKind;
   model: string;
   effort: Effort;
   hotkey: string;
@@ -37,7 +41,13 @@ export interface AfiBridge {
   transcribe(wav: ArrayBuffer): Promise<{ text?: string; error?: string }>;
   getSettings(): Promise<Settings>;
   saveSettings(s: Partial<Settings>): Promise<Settings>;
-  status(): Promise<{ auth: "ok" | "missing"; voice: "ok" | "missing"; voiceHint: string }>;
+  status(): Promise<{
+    auth: "ok" | "missing";
+    engine: EngineKind;
+    claudeCode: "ready" | "not-installed" | "not-signed-in";
+    voice: "ok" | "missing";
+    voiceHint: string;
+  }>;
   hide(): Promise<void>;
   saveApiKey(key: string): Promise<{ ok: boolean; error?: string }>;
   clearApiKey(): Promise<void>;

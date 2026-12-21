@@ -2,6 +2,7 @@ import path from "node:path";
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, screen, session, shell, Tray } from "electron";
 import type { AgentEvent } from "../shared/types";
 import { Agent, AnthropicModel } from "./agent";
+import { ClaudeCodeEngine, claudeCodeStatus } from "./claudeCodeEngine";
 import { ConfigStore } from "./config";
 import { Credentials } from "./credentials";
 import { AppleSpeech, FirstAvailable, WhisperCpp } from "./stt";
@@ -12,7 +13,12 @@ if (!app.requestSingleInstanceLock()) app.quit();
 
 const config = new ConfigStore(app.getPath("userData"));
 const credentials = new Credentials(app.getPath("userData"));
-const agent = new Agent(new AnthropicModel(() => credentials.client()), new ToolRegistry(TOOLS), () => config.get());
+const apiEngine = new Agent(new AnthropicModel(() => credentials.client()), new ToolRegistry(TOOLS), () => config.get());
+const claudeCodeEngine = new ClaudeCodeEngine(() => config.get());
+const engines = [apiEngine, claudeCodeEngine];
+/** The engine the user picked: their own Claude Code (subscription) or an API key. */
+const engine = () => (config.get().engine === "claude-code" ? claudeCodeEngine : apiEngine);
+const anyBusy = () => engines.some((e) => e.busy);
 // Apple's recognizer ships inside the packaged app; whisper.cpp is the fallback for development.
 const stt = new FirstAvailable([
   new AppleSpeech(app.isPackaged ? path.join(process.resourcesPath, "afi-speech") : null),
@@ -47,7 +53,7 @@ function createWindow(): BrowserWindow {
   w.loadFile(path.join(__dirname, "../renderer/index.html"));
   w.on("blur", () => {
     // Stay up while a task is running or waiting for a yes.
-    if (!agent.busy && pendingConfirms.size === 0) w.hide();
+    if (!anyBusy() && pendingConfirms.size === 0) w.hide();
   });
   return w;
 }
@@ -90,18 +96,18 @@ function registerHotkey(): boolean {
 function stopTask(): void {
   for (const resolve of pendingConfirms.values()) resolve(false);
   pendingConfirms.clear();
-  agent.stop();
+  engines.forEach((e) => e.stop());
 }
 
 function resetConversation(): void {
   stopTask();
-  agent.reset();
+  engines.forEach((e) => e.reset());
 }
 
 function wireIpc(): void {
   ipcMain.handle("afi:send", async (_e, text: string) => {
-    if (agent.busy) return;
-    await agent.send(text, emit, (req) => {
+    if (anyBusy()) return;
+    await engine().send(text, emit, (req) => {
       showWindow();
       emit({ type: "confirm", ...req });
       return new Promise<boolean>((resolve) => pendingConfirms.set(req.id, resolve));
@@ -129,15 +135,22 @@ function wireIpc(): void {
     if ("openAtLogin" in patch) applyLoginItem();
     return next;
   });
-  ipcMain.handle("afi:apikey:save", (_e, key: string) => credentials.save(key));
+  ipcMain.handle("afi:apikey:save", async (_e, key: string) => {
+    const r = await credentials.save(key);
+    if (r.ok) config.update({ engine: "api" });
+    return r;
+  });
   ipcMain.handle("afi:apikey:clear", () => credentials.clear());
   ipcMain.handle("afi:open-external", (_e, url: string) => {
     // Only the pages the setup screen links to.
     if (url.startsWith("https://platform.claude.com/") || url.startsWith("https://claude.com/")) void shell.openExternal(url);
   });
-  ipcMain.handle("afi:status", () => {
+  ipcMain.handle("afi:status", async () => {
     const voice = stt.available();
-    return { auth: credentials.has() ? "ok" : "missing", voice: voice.ok ? "ok" : "missing", voiceHint: voice.hint };
+    const { engine: kind } = config.get();
+    const claudeCode = await claudeCodeStatus();
+    const ready = kind === "claude-code" ? claudeCode === "ready" : kind === "api" && credentials.has();
+    return { auth: ready ? "ok" : "missing", engine: kind, claudeCode, voice: voice.ok ? "ok" : "missing", voiceHint: voice.hint };
   });
   ipcMain.handle("afi:hide", () => win?.hide());
 }
@@ -192,6 +205,8 @@ app.whenReady().then(() => {
         await new Promise((r) => setTimeout(r, 500));
         require("node:fs").writeFileSync(process.env.AFI_SMOKE_SHOT, (await win!.webContents.capturePage()).toPNG());
       }
+      const sdk = await import("@anthropic-ai/claude-agent-sdk").then(() => "ok", (e) => `FAILED ${e}`);
+      console.log(`[afi] smoke: claude-agent-sdk import ${sdk}, claude code ${await claudeCodeStatus()}`);
       console.log(`[afi] smoke: overlay mounted, bridge ok, setup screen ${ui.setup ? "shown" : "hidden"}, hotkey ${hotkeyOk ? "ok" : "failed"}`);
       app.exit(hotkeyOk ? 0 : 1);
     });

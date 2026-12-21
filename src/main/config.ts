@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Settings } from "../shared/types";
 
 const DEFAULTS: Settings = {
+  engine: "",
   model: "claude-opus-5-5",
   effort: "medium",
   hotkey: "Alt+Space",

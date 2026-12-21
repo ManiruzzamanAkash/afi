@@ -8,7 +8,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for how it is built.
 
 1. Double-click **`Afi-Installer.dmg`** in this folder.
 2. Drag **Afi** onto **Applications**, then open Afi from Applications (or Launchpad).
-3. The first time, Afi shows a setup screen. Click **Get my API key**, sign in to the Claude Console, create a key, paste it into Afi and click **Connect**. That's it.
+3. The first time, Afi shows a setup screen with two choices:
+   - **Use my Claude subscription** (recommended). Afi works through the Claude Code app on your Mac and uses the Claude account it's signed in with, so there's nothing to paste. If Claude Code isn't installed or signed in, the button tells you what to do. This is meant for your own personal use on your own Mac.
+   - **Use a Claude API key.** Click **Get my API key**, create a key in the Claude Console, paste it in and click **Connect**.
 
 Afi now lives in the menu bar as **✦ Afi** and starts when you log in. Press **⌥ Space** any time to talk to it, and **Esc** to stop a task or hide it.
 

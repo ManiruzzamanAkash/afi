@@ -41,9 +41,15 @@ function reduce(items: Item[], e: AgentEvent): Item[] {
 const KEYS_URL = "https://platform.claude.com/settings/keys";
 
 /** First-run screen: connect Afi to Claude without a terminal. */
-function Setup({ onDone }: { onDone: () => void }) {
+function Setup({ status, onDone }: { status: Status; onDone: () => void }) {
   const [key, setKey] = useState("");
+  const [showKey, setShowKey] = useState(false);
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+
+  const useSubscription = async () => {
+    await window.afi.saveSettings({ engine: "claude-code" });
+    onDone();
+  };
 
   const connect = async () => {
     setState({ busy: true });
@@ -52,35 +58,56 @@ function Setup({ onDone }: { onDone: () => void }) {
     else setState({ busy: false, error: r.error });
   };
 
+  const cc = status.claudeCode;
   return (
     <div className="setup">
       <h2>Welcome to Afi ✦</h2>
-      <p>Afi uses Claude to understand what you ask and do it on your Mac. Connect it once:</p>
-      <ol>
-        <li>
-          Sign in to the Claude Console (free to create) and make an API key.{" "}
-          <button onClick={() => window.afi.openExternal(KEYS_URL)}>Get my API key</button>
-        </li>
-        <li>Copy the key (it starts with <code>sk-ant-</code>) and paste it here:</li>
-      </ol>
-      <div className="row">
-        <input
-          type="password"
-          autoFocus
-          placeholder="sk-ant-…"
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && key && connect()}
-        />
-        <button className="primary" disabled={!key || state.busy} onClick={connect}>
-          {state.busy ? "Checking…" : "Connect"}
-        </button>
+      <p>Afi uses Claude to understand what you ask and do it on your Mac. Choose how it connects to Claude:</p>
+
+      <div className="choice">
+        <div>
+          <b>Use my Claude subscription</b> <span className="tag">recommended</span>
+          <div className="fine">
+            {cc === "ready" && "Afi works through Claude Code on this Mac, using the Claude account it's signed in with. Nothing to paste."}
+            {cc === "not-signed-in" && "Claude Code is installed but not signed in. Open Claude Code once, sign in with your Claude account, then come back."}
+            {cc === "not-installed" && "This uses the Claude Code app on your Mac, which isn't installed yet."}
+          </div>
+        </div>
+        {cc === "ready" && <button className="primary" onClick={useSubscription}>Use my subscription</button>}
+        {cc === "not-installed" && <button onClick={() => window.afi.openExternal("https://claude.com/claude-code")}>Get Claude Code</button>}
+        {cc === "not-signed-in" && <button onClick={onDone}>Check again</button>}
       </div>
-      {state.error && <div className="error">{state.error}</div>}
-      <p className="fine">
-        The key is stored in your Mac's Keychain and only sent to Claude. Usage is billed to your Console account; add
-        credits under Billing there if Afi says your balance is too low.
-      </p>
+
+      <div className="choice">
+        <div>
+          <b>Use a Claude API key</b>
+          <div className="fine">Pay as you go from a Claude Console account. Good if you don't have a subscription.</div>
+        </div>
+        {!showKey && <button onClick={() => setShowKey(true)}>Use a key</button>}
+      </div>
+
+      {showKey && (
+        <>
+          <p className="fine">
+            <button onClick={() => window.afi.openExternal(KEYS_URL)}>Get my API key</button> then paste it here (it starts
+            with <code>sk-ant-</code>). It's stored in your Mac's Keychain and only sent to Claude.
+          </p>
+          <div className="row">
+            <input
+              type="password"
+              autoFocus
+              placeholder="sk-ant-…"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && key && connect()}
+            />
+            <button className="primary" disabled={!key || state.busy} onClick={connect}>
+              {state.busy ? "Checking…" : "Connect"}
+            </button>
+          </div>
+          {state.error && <div className="error">{state.error}</div>}
+        </>
+      )}
     </div>
   );
 }
@@ -227,10 +254,11 @@ export function App() {
             <button
               onClick={async () => {
                 await window.afi.clearApiKey();
+                setSettings(await window.afi.saveSettings({ engine: "" }));
                 setStatus(await window.afi.status());
               }}
             >
-              Change Claude API key
+              Change how Afi connects to Claude
             </button>
           </label>
           <label className="check danger">
@@ -241,7 +269,7 @@ export function App() {
       )}
 
       {status?.auth === "missing" ? (
-        <Setup onDone={async () => setStatus(await window.afi.status())} />
+        status && <Setup status={status} onDone={async () => setStatus(await window.afi.status())} />
       ) : (
       <div className="log">
         {items.length === 0 && (

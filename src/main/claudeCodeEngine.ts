@@ -1,0 +1,157 @@
+import os from "node:os";
+import type { AgentEvent, Settings } from "../shared/types";
+import type { ConfirmFn } from "./agent";
+import { childEnv, which } from "./bin";
+import { exec } from "./tools/exec";
+
+// Types only; the SDK itself is an ES module, loaded with import() below.
+import type { CanUseTool, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+
+/**
+ * Runs Afi's requests through the user's own Claude Code installation, so they
+ * use whatever Claude Code is signed in with (for example a claude.ai
+ * subscription). For personal use on the user's own Mac. Claude Code's built-in
+ * tools (Bash, Read, Edit, ...) do the work; anything that needs permission
+ * comes back through `confirm`, which shows Afi's Allow / Deny card.
+ */
+export class ClaudeCodeEngine {
+  private sessionId: string | undefined;
+  private abort: AbortController | null = null;
+
+  constructor(private getSettings: () => Settings) {}
+
+  get busy(): boolean {
+    return this.abort !== null;
+  }
+
+  stop(): void {
+    this.abort?.abort();
+  }
+
+  reset(): void {
+    this.stop();
+    this.abort = null;
+    this.sessionId = undefined;
+  }
+
+  async send(text: string, emit: (e: AgentEvent) => void, confirm: ConfirmFn): Promise<void> {
+    if (this.abort) throw new Error("Afi is already working on something");
+    const abort = new AbortController();
+    this.abort = abort;
+    emit({ type: "user", text });
+    try {
+      await this.run(text, emit, confirm, abort);
+    } catch (err) {
+      emit({ type: "error", message: abort.signal.aborted ? "Stopped." : err instanceof Error ? err.message : String(err) });
+    } finally {
+      if (this.abort === abort) this.abort = null;
+      emit({ type: "done" });
+    }
+  }
+
+  private async run(text: string, emit: (e: AgentEvent) => void, confirm: ConfirmFn, abort: AbortController) {
+    const claude = which("claude");
+    if (!claude) throw new Error("Claude Code isn't installed. Install it from claude.com/claude-code, or switch Afi to an API key in ⚙ Settings.");
+    const settings = this.getSettings();
+    const { query } = await import("@anthropic-ai/claude-agent-sdk");
+
+    const canUseTool: CanUseTool = async (toolName, input, { toolUseID }) => {
+      if (settings.autoApprove) return { behavior: "allow" };
+      const allowed = await confirm({
+        id: toolUseID ?? `${toolName}-${Date.now()}`,
+        name: toolName,
+        summary: summarize(toolName, input),
+        detail: JSON.stringify(input, null, 2),
+      });
+      return allowed ? { behavior: "allow" } : { behavior: "deny", message: "The user denied this action." };
+    };
+
+    const options: Options = {
+      pathToClaudeCodeExecutable: claude,
+      cwd: settings.defaultCwd,
+      resume: this.sessionId,
+      abortController: abort,
+      permissionMode: "default",
+      canUseTool,
+      includePartialMessages: true,
+      effort: settings.effort,
+      env: childEnv() as Record<string, string>,
+      systemPrompt: { type: "preset", preset: "claude_code", append: MAC_PROMPT },
+    };
+
+    const toolNames = new Map<string, string>();
+    for await (const msg of query({ prompt: text, options }) as AsyncIterable<SDKMessage>) {
+      if ("session_id" in msg && msg.session_id) this.sessionId = msg.session_id;
+      if (msg.type === "stream_event" && msg.parent_tool_use_id === null) {
+        const ev = msg.event;
+        if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") emit({ type: "text", delta: ev.delta.text });
+      } else if (msg.type === "assistant" && msg.parent_tool_use_id === null) {
+        if (msg.error === "authentication_failed") {
+          throw new Error("Claude Code isn't signed in. Open Claude Code once and sign in with your Claude account, then try again.");
+        }
+        for (const block of msg.message.content) {
+          if (block.type === "tool_use") {
+            toolNames.set(block.id, block.name);
+            emit({ type: "tool_start", id: block.id, name: block.name, summary: summarize(block.name, block.input as Record<string, unknown>) });
+          }
+        }
+      } else if (msg.type === "user" && msg.parent_tool_use_id === null && Array.isArray(msg.message.content)) {
+        for (const block of msg.message.content) {
+          if (typeof block === "object" && block.type === "tool_result" && toolNames.has(block.tool_use_id)) {
+            emit({ type: "tool_end", id: block.tool_use_id, ok: !block.is_error, output: resultText(block.content) });
+          }
+        }
+      } else if (msg.type === "result") {
+        emit({ type: "turn_end" });
+        if (msg.subtype !== "success") {
+          const errors = "errors" in msg && Array.isArray(msg.errors) ? msg.errors.join("\n") : "";
+          throw new Error(errors || `Claude Code stopped (${msg.subtype}).`);
+        }
+      }
+    }
+  }
+}
+
+/** Whether Claude Code is installed and signed in, for the setup screen. */
+export async function claudeCodeStatus(): Promise<"ready" | "not-installed" | "not-signed-in"> {
+  const claude = which("claude");
+  if (!claude) return "not-installed";
+  const r = await exec(claude, ["auth", "status"], { timeoutMs: 15_000 });
+  try {
+    return JSON.parse(r.stdout).loggedIn ? "ready" : "not-signed-in";
+  } catch {
+    return "not-signed-in";
+  }
+}
+
+const MAC_PROMPT = [
+  "You are running inside Afi, a voice and text assistant that operates the user's Mac for them.",
+  `The user's home is ${os.homedir()}. Requests may be about anything on the Mac, not only code.`,
+  "Act rather than explain. Useful commands: `open -a <App>` to launch apps, `open <url>` for web pages,",
+  "`osascript` for app automation (Safari/Chrome tabs, Music, Finder, System Events),",
+  "`screencapture -x /tmp/afi.jpg` then Read the file to look at the screen,",
+  "`code <path>` (or `open -a 'Visual Studio Code' <path>`) for VS Code, `say` to speak.",
+  "Never enter passwords or payment details, and never send messages, buy things or delete data unless the user clearly asked for exactly that.",
+  "Replies may be read aloud: finish with one or two short sentences saying what you did or found.",
+].join("\n");
+
+function summarize(tool: string, input: Record<string, unknown>): string {
+  const s = (k: string) => (typeof input[k] === "string" ? (input[k] as string) : "");
+  if (tool === "Bash") return `$ ${s("command")}`;
+  if (["Read", "Write", "Edit", "NotebookEdit"].includes(tool)) return `${tool} ${s("file_path") || s("notebook_path")}`;
+  if (tool === "WebFetch") return `Fetch ${s("url")}`;
+  if (tool === "WebSearch") return `Search "${s("query")}"`;
+  if (tool === "Glob" || tool === "Grep") return `${tool} ${s("pattern")}`;
+  const brief = JSON.stringify(input);
+  return `${tool} ${brief.length > 120 ? `${brief.slice(0, 120)}…` : brief}`;
+}
+
+function resultText(content: unknown): string {
+  const text =
+    typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content.map((c) => (c && typeof c === "object" && "text" in c ? String(c.text) : "[image]")).join("\n")
+        : "";
+  return text.length > 2000 ? `${text.slice(0, 2000)}…` : text;
+}
