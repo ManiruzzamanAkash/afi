@@ -62,6 +62,7 @@ export class Agent {
 
   reset(): void {
     this.stop();
+    this.abort = null;
     this.history = [];
   }
 
@@ -69,19 +70,22 @@ export class Agent {
     if (this.abort) throw new Error("Afi is already working on something");
     const abort = new AbortController();
     this.abort = abort;
+    // Hold this run's history locally: reset() swaps in a fresh array, so a
+    // run that is still finishing can never leak tool results into it.
+    const history = this.history;
     emit({ type: "user", text });
-    this.history.push({ role: "user", content: text });
+    history.push({ role: "user", content: text });
     try {
-      await this.loop(emit, confirm, abort.signal);
+      await this.loop(history, emit, confirm, abort.signal);
     } catch (err) {
       emit({ type: "error", message: describeError(err, abort.signal) });
     } finally {
-      this.abort = null;
+      if (this.abort === abort) this.abort = null;
       emit({ type: "done" });
     }
   }
 
-  private async loop(emit: (e: AgentEvent) => void, confirm: ConfirmFn, signal: AbortSignal) {
+  private async loop(history: MessageParam[], emit: (e: AgentEvent) => void, confirm: ConfirmFn, signal: AbortSignal) {
     let badInputRetries = 0;
     for (let step = 0; step < 40; step++) {
       const settings = this.getSettings();
@@ -93,7 +97,7 @@ export class Agent {
             max_tokens: 64000,
             system: systemPrompt(settings),
             tools: this.tools.definitions(),
-            messages: this.history,
+            messages: history,
             output_config: { effort: settings.effort },
             cache_control: { type: "ephemeral" },
             betas: ["server-side-fallback-2026-07-01"],
@@ -106,7 +110,8 @@ export class Agent {
       } catch (err) {
         // With eager input streaming the SDK throws a plain error when a tool
         // input can't be parsed (or the connection drops). Retry those; rethrow API errors.
-        if (err instanceof Anthropic.APIError || signal.aborted || badInputRetries++ >= 2) throw err;
+        // AnthropicError covers API errors and missing credentials, which retrying won't fix.
+        if (err instanceof Anthropic.AnthropicError || signal.aborted || badInputRetries++ >= 2) throw err;
         continue;
       }
       emit({ type: "turn_end" });
@@ -114,14 +119,14 @@ export class Agent {
       if (message.stop_reason === "refusal") {
         throw new Error("Claude declined this request.");
       }
-      this.history.push({ role: "assistant", content: message.content });
+      history.push({ role: "assistant", content: message.content });
       if (message.stop_reason === "pause_turn") continue;
 
       const uses = message.content.filter((b): b is ToolUse => b.type === "tool_use");
       if (uses.length === 0) return;
       if (message.stop_reason === "max_tokens") {
         // Never run a tool on input that was cut off; tell Claude instead.
-        this.history.push({
+        history.push({
           role: "user",
           content: uses.map((u) => errorResult(u.id, "Tool input was truncated; nothing ran.")),
         });
@@ -133,7 +138,7 @@ export class Agent {
         results.push(signal.aborted ? errorResult(use.id, "Cancelled by the user.") : await this.runTool(use, emit, confirm, signal));
       }
       // All results go back in one user message.
-      this.history.push({ role: "user", content: results });
+      history.push({ role: "user", content: results });
       if (signal.aborted) throw new Error("Stopped.");
     }
     throw new Error("Stopped after 40 steps without finishing.");
@@ -182,7 +187,7 @@ function preview(out: ToolOutput): string {
 
 function describeError(err: unknown, signal: AbortSignal): string {
   if (signal.aborted) return "Stopped.";
-  if (err instanceof Anthropic.AuthenticationError) {
+  if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.CredentialsError) {
     return "Not signed in to the Claude API. Run `ant auth login` (or set ANTHROPIC_API_KEY) and restart Afi.";
   }
   if (err instanceof Anthropic.RateLimitError) return "Rate limited by the Claude API. Try again in a moment.";

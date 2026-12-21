@@ -43,7 +43,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for how it is built.
 The first time Afi does certain things, macOS asks for permission for **Electron** (the app name while running from source). Allow them in System Settings › Privacy & Security:
 
 - **Microphone**, for voice input.
-- **Screen Recording**, for the `screenshot` tool.
+- **Screen Recording**, for the `screenshot` tool. Without it, macOS quietly returns a picture of just the wallpaper, so if Afi says it sees an empty desktop, grant this and restart Afi.
 - **Automation**, when it controls Terminal, Safari, Chrome and so on via AppleScript.
 - **Accessibility**, if you ask it to type or click through System Events.
 

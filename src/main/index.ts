@@ -37,6 +37,7 @@ function createWindow(): BrowserWindow {
     },
   });
   w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  w.setContentProtection(true); // keep the overlay out of Afi's own screenshots
   w.loadFile(path.join(__dirname, "../renderer/index.html"));
   w.on("blur", () => {
     // Stay up while a task is running or waiting for a yes.
@@ -79,6 +80,18 @@ function registerHotkey(): boolean {
   return ok;
 }
 
+/** Stop the running task; any pending Allow/Deny card counts as Deny. */
+function stopTask(): void {
+  for (const resolve of pendingConfirms.values()) resolve(false);
+  pendingConfirms.clear();
+  agent.stop();
+}
+
+function resetConversation(): void {
+  stopTask();
+  agent.reset();
+}
+
 function hasCredentials(): boolean {
   if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) return true;
   return fs.existsSync(path.join(os.homedir(), ".config/anthropic"));
@@ -98,12 +111,8 @@ function wireIpc(): void {
     pendingConfirms.get(id)?.(allow);
     pendingConfirms.delete(id);
   });
-  ipcMain.handle("afi:stop", () => {
-    for (const resolve of pendingConfirms.values()) resolve(false);
-    pendingConfirms.clear();
-    agent.stop();
-  });
-  ipcMain.handle("afi:reset", () => agent.reset());
+  ipcMain.handle("afi:stop", stopTask);
+  ipcMain.handle("afi:reset", resetConversation);
   ipcMain.handle("afi:transcribe", async (_e, wav: ArrayBuffer) => {
     try {
       return { text: await stt.transcribe(Buffer.from(wav)) };
@@ -139,7 +148,7 @@ app.whenReady().then(() => {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: "Open Afi", click: showWindow },
-      { label: "New conversation", click: () => agent.reset() },
+      { label: "New conversation", click: resetConversation },
       { type: "separator" },
       { label: "Quit Afi", role: "quit" },
     ]),
@@ -150,9 +159,22 @@ app.whenReady().then(() => {
   const hotkeyOk = registerHotkey();
 
   if (process.env.AFI_SMOKE) {
-    win.webContents.once("did-finish-load", () => {
-      console.log(`[afi] smoke: window loaded, hotkey ${hotkeyOk ? "ok" : "failed"}`);
-      setTimeout(() => app.quit(), 500);
+    const fail = (why: string) => {
+      console.error(`[afi] smoke FAILED: ${why}`);
+      app.exit(1);
+    };
+    win.webContents.on("did-fail-load", (_e, _c, desc) => fail(`load: ${desc}`));
+    win.webContents.on("console-message", (e) => {
+      if (e.level === "error") fail(`renderer console: ${e.message}`);
+    });
+    win.webContents.once("did-finish-load", async () => {
+      await new Promise((r) => setTimeout(r, 800));
+      const ui = await win!.webContents.executeJavaScript(
+        `({ bridge: typeof window.afi?.send === "function", textarea: !!document.querySelector("textarea") })`,
+      );
+      if (!ui.bridge || !ui.textarea) return fail(`ui ${JSON.stringify(ui)}`);
+      console.log(`[afi] smoke: overlay mounted, bridge ok, hotkey ${hotkeyOk ? "ok" : "failed"}`);
+      app.exit(hotkeyOk ? 0 : 1);
     });
   } else {
     showWindow();

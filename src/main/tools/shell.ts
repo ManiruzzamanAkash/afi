@@ -4,31 +4,37 @@ import { z } from "zod";
 import { defineTool, type Risk } from "./types";
 import { exec, formatResult } from "./exec";
 
+// A command runs without asking only if it is plainly read-only. Anything
+// unusual falls through to "confirm": a false alarm costs one click.
 const READ_ONLY = new Set([
   "ls", "pwd", "cat", "head", "tail", "wc", "echo", "date", "whoami", "which",
-  "file", "stat", "du", "df", "uname", "sw_vers", "grep", "rg", "find", "tree",
-  "ps", "uptime", "env", "printenv", "node", "npm", "python3", "sort", "uniq",
+  "file", "stat", "du", "df", "uname", "sw_vers", "grep", "ps", "uptime", "sort",
 ]);
-const GIT_READ_ONLY = new Set(["status", "log", "diff", "branch", "show", "remote", "rev-parse"]);
-// Flags that turn an otherwise read-only command into a writer or executor.
-const DANGEROUS_ARGS = /(^|\s)(-delete|-exec|-execdir|-ok|-i|--in-place|-rf?)\b/;
+const GIT_READ_ONLY = new Set(["status", "log", "diff", "show", "rev-parse"]);
+// git subcommands that are read-only only when given no names (listing mode).
+const GIT_LIST_ONLY = new Set(["branch", "remote"]);
+const LIST_FLAGS = /^(-a|-r|-v|-vv|--list|--all)$/;
+const VERSION_ONLY = new Set(["node", "npm", "python3"]);
+// Only plain words, paths, flags, simple quotes and pipes; no $, (), {}, ;, &, <, >, backticks.
+const PLAIN = /^[\w\s\-./~|'",:@+%*=]*$/;
+// Flags that make an otherwise read-only command write files or run programs.
+const WRITE_FLAGS = /^(-o|--output|--pre|-i|--in-place|--ext-diff|--textconv)/;
 
-/** Read-only commands run without asking; anything else needs a yes. */
 export function classifyShell(command: string): Risk {
-  if (/[;&`<>]|\$\(|\n/.test(command)) return "confirm";
+  if (!PLAIN.test(command)) return "confirm";
   for (const segment of command.split("|")) {
-    const words = segment.trim().split(/\s+/);
-    const [cmd, sub] = words;
+    const words = segment.trim().split(/\s+/).filter(Boolean);
+    const [cmd, sub, ...rest] = words;
     if (!cmd) return "confirm";
-    if (DANGEROUS_ARGS.test(segment)) return "confirm";
+    if (words.slice(1).some((w) => WRITE_FLAGS.test(w.replace(/^['"]/, "")))) return "confirm";
     if (cmd === "git") {
-      if (!GIT_READ_ONLY.has(sub ?? "")) return "confirm";
-      continue;
+      if (GIT_READ_ONLY.has(sub ?? "")) continue;
+      if (GIT_LIST_ONLY.has(sub ?? "") && rest.every((w) => LIST_FLAGS.test(w))) continue;
+      return "confirm";
     }
-    if (cmd === "node" || cmd === "npm" || cmd === "python3") {
-      // Only version checks are read-only for interpreters and package managers.
-      if (!(words.length === 2 && /^(-v|--version|-V)$/.test(sub ?? ""))) return "confirm";
-      continue;
+    if (VERSION_ONLY.has(cmd)) {
+      if (words.length === 2 && /^(-v|--version|-V)$/.test(sub ?? "")) continue;
+      return "confirm";
     }
     if (!READ_ONLY.has(cmd)) return "confirm";
   }

@@ -18,6 +18,20 @@ for (const [cmd, want] of [
   ["git push", "confirm"],
   ["npm install", "confirm"],
   ["ls; rm x", "confirm"],
+  ["env rm ~/x", "confirm"],
+  ['env sh -c "rm x"', "confirm"],
+  ["git branch -D main", "confirm"],
+  ["git branch -a", "safe"],
+  ["git remote remove origin", "confirm"],
+  ["git diff --output=f", "confirm"],
+  ["sort -o f a.txt", "confirm"],
+  ["uniq in out", "confirm"],
+  ["tree -o f", "confirm"],
+  ["find . -fprint f", "confirm"],
+  ["rg --pre sh x", "confirm"],
+  ["cat =(rm x)", "confirm"],
+  ["ls *(e:'rm x':)", "confirm"],
+  ["echo $HOME", "confirm"],
 ]) assert.equal(classifyShell(cmd), want, cmd);
 
 const target = path.join(os.tmpdir(), `afi-smoke-${process.pid}.txt`);
