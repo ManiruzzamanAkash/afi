@@ -123,6 +123,7 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [notice, setNotice] = useState("");
   const [voice, setVoice] = useState<{ state: string; text?: string }>({ state: "idle" });
+  const [voices, setVoices] = useState<string[]>([]);
   const recorder = useRef(new Recorder());
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -143,6 +144,7 @@ export function App() {
     });
     window.afi.status().then(setStatus);
     window.afi.getSettings().then(setSettings);
+    window.afi.voices().then(setVoices);
     return () => {
       offEvent();
       offShown();
@@ -263,6 +265,17 @@ export function App() {
           <label className="check">
             <input type="checkbox" checked={settings.wakeWord} onChange={(e) => save({ wakeWord: e.target.checked })} />
             Listen for “Hey Afi”
+          </label>
+          <label>
+            Afi's voice
+            <span className="row">
+              <select value={settings.voice} onChange={(e) => save({ voice: e.target.value })}>
+                {(voices.includes(settings.voice) ? voices : [settings.voice, ...voices]).map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+              <button onClick={() => window.afi.testVoice(settings.voice)}>▶︎</button>
+            </span>
           </label>
           <label>
             Your name

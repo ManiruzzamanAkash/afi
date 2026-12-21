@@ -15,6 +15,7 @@ const DEFAULTS: Settings = {
   whisperModel: "",
   openAtLogin: true,
   wakeWord: true,
+  voice: "Samantha",
   userName: defaultName(),
 };
 

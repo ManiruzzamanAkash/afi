@@ -185,6 +185,7 @@ export const speakTool = defineTool({
   risk: () => "safe",
   summarize: (i) => `Say "${i.text.slice(0, 80)}"`,
   async run(i, ctx) {
-    return formatResult(await exec("/usr/bin/say", [i.text], { signal: ctx.signal }));
+    const voice = ctx.settings.voice ? ["-v", ctx.settings.voice] : [];
+    return formatResult(await exec("/usr/bin/say", [...voice, i.text], { signal: ctx.signal }));
   },
 });

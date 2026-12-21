@@ -165,8 +165,24 @@ function applyWakeWord(): void {
   if (!on && wake.running) wake.stop();
 }
 
-function say(text: string) {
-  return exec("/usr/bin/say", [text.slice(0, 600)]);
+function say(text: string, voice = config.get().voice) {
+  return exec("/usr/bin/say", [...(voice ? ["-v", voice] : []), text.slice(0, 600)]);
+}
+
+const NOVELTY_VOICES = new Set([
+  "Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Wobble", "Good News",
+  "Jester", "Organ", "Superstar", "Trinoids", "Whisper", "Zarvox", "Fred", "Junior", "Ralph", "Kathy",
+]);
+
+/** English voices installed on this Mac, e.g. "Samantha" or "Ava (Premium)". */
+async function englishVoices(): Promise<string[]> {
+  const r = await exec("/usr/bin/say", ["-v", "?"]);
+  return r.stdout
+    .split("\n")
+    .map((line) => /^(.+?)\s+(en[_-]\w+)\s+#/.exec(line))
+    .filter((m): m is RegExpExecArray => !!m)
+    .map((m) => m[1].trim())
+    .filter((v) => !NOVELTY_VOICES.has(v));
 }
 
 function wireIpc(): void {
@@ -214,6 +230,11 @@ function wireIpc(): void {
     return { auth: ready ? "ok" : "missing", engine: kind, claudeCode, voice: voice.ok ? "ok" : "missing", voiceHint: voice.hint };
   });
   ipcMain.handle("afi:hide", () => win?.hide());
+  ipcMain.handle("afi:voices", englishVoices);
+  ipcMain.handle("afi:voice:test", (_e, voice: string) => {
+    const name = config.get().userName.trim();
+    return say(`Hi${name ? ` ${name}` : ""}, this is how I sound.`, voice);
+  });
 }
 
 function applyLoginItem(): void {

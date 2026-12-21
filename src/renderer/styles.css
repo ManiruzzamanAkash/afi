@@ -287,3 +287,5 @@ pre {
   gap: 8px;
 }
 .listening .pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: pulse 1s infinite; }
+.settings .row { display: flex; gap: 6px; }
+.settings .row select { flex: 1; }

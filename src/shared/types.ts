@@ -19,6 +19,8 @@ export interface Settings {
   whisperModel: string;
   /** Listen for "Hey Afi" all the time (packaged app only). */
   wakeWord: boolean;
+  /** macOS voice Afi speaks with (see `say -v ?`). */
+  voice: string;
   /** What Afi calls the user, e.g. in "Hey Akash, how can I help?". */
   userName: string;
   /** Start Afi when the user logs in (packaged app only). */
@@ -57,6 +59,8 @@ export interface AfiBridge {
   saveApiKey(key: string): Promise<{ ok: boolean; error?: string }>;
   clearApiKey(): Promise<void>;
   openExternal(url: string): Promise<void>;
+  voices(): Promise<string[]>;
+  testVoice(voice: string): Promise<void>;
   onEvent(cb: (e: AgentEvent) => void): () => void;
   onShown(cb: () => void): () => void;
 }
