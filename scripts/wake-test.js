@@ -56,6 +56,12 @@ assert.equal(isInterruption("Okay said the owl", story), false);
 assert.equal(isInterruption("a fox found a key OK got it", story), true);
 assert.equal(isInterruption("Stop", story), true);
 assert.equal(isInterruption("hey Afi", story), true);
+const advice = "If you feel stuck, stop and take a break. Got it? Drink water.";
+assert.equal(isInterruption("if you feel stuck stop and take a break", advice), false);
+assert.equal(isInterruption("drink water stop", advice), true);
+assert.equal(isInterruption("drink water got it", advice), true);
+assert.equal(isInterruption("got it", advice), false); // at the very start it could be Afi's own echo
+assert.equal(isInterruption("Got it", story), true);
 m = new WakeMachine();
 m.listenWhileSpeaking(story);
 assert.deepEqual(kinds(m.onTranscript("once upon a time", 0)), []);

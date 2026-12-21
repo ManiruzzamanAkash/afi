@@ -31,7 +31,12 @@ const INTERRUPT = new RegExp(
 export function isInterruption(transcript: string, spoken: string): boolean {
   const heard = normalize(transcript);
   const own = ` ${normalize(spoken)} `;
-  for (const m of heard.matchAll(INTERRUPT)) if (!own.includes(` ${m[0]} `)) return true;
+  for (const m of heard.matchAll(INTERRUPT)) {
+    // "...power nap stop" isn't something Afi said, even if Afi's text has "stop" somewhere.
+    const before = heard.slice(0, m.index).trim().split(" ").pop() ?? "";
+    const phrase = before ? `${before} ${m[0]}` : m[0];
+    if (!own.includes(` ${phrase} `)) return true;
+  }
   return false;
 }
 
@@ -113,7 +118,8 @@ export class WakeMachine {
         return [];
       }
       case "speaking":
-        return isInterruption(transcript, this.spoken) ? [...this.pause(), { type: "interrupt" }] : [];
+        if (isInterruption(transcript, this.spoken)) return [...this.pause(), { type: "interrupt" }];
+        return transcript.length > 200 ? [{ type: "helper", cmd: "restart" }] : [];
       case "command": {
         const t = normalize(transcript);
         if (t !== this.text) {
@@ -151,6 +157,7 @@ export class WakeListener {
   private child: ChildProcessWithoutNullStreams | null = null;
   private machine = new WakeMachine();
   private timer: NodeJS.Timeout | null = null;
+  private spoken: (() => void) | null = null;
 
   constructor(
     private helperPath: string | null,
@@ -180,12 +187,14 @@ export class WakeListener {
         return;
       }
       if (msg.t === "partial" && msg.text) this.apply(this.machine.onTranscript(msg.text, Date.now()));
+      if (msg.t === "spoken") this.spoken?.();
       if (msg.t === "error" && msg.msg) this.onError(msg.msg);
     });
     readline.createInterface({ input: child.stderr }).on("line", (line) => this.log(`stderr: ${line}`));
     child.on("exit", (code, signal) => {
       this.log(`exit ${code ?? signal}`);
       this.child = null;
+      this.spoken?.();
       this.stopTimer();
     });
     this.apply(this.machine.listenForWake());
@@ -205,6 +214,29 @@ export class WakeListener {
 
   get state(): WakeMachine["state"] {
     return this.machine.state;
+  }
+
+  /**
+   * Speak through the helper, whose echo cancellation keeps Afi from hearing itself.
+   * Resolves when speech ends, is hushed, or the helper exits.
+   */
+  speak(voice: string, text: string, signal: AbortSignal): Promise<void> {
+    if (!this.child) return Promise.resolve();
+    this.spoken?.();
+    return new Promise((resolve) => {
+      const done = () => {
+        if (this.spoken === done) this.spoken = null;
+        signal.removeEventListener("abort", hush);
+        resolve();
+      };
+      const hush = () => {
+        this.child?.stdin.write("hush\n");
+        done();
+      };
+      this.spoken = done;
+      signal.addEventListener("abort", hush);
+      this.child!.stdin.write(`speak ${JSON.stringify({ voice, text: text.replace(/\s+/g, " ") })}\n`);
+    });
   }
 
   /** Listen for "stop" / "OK got it" while Afi speaks `text`. */

@@ -9,6 +9,12 @@
 //   restart   start a fresh transcript
 //   pause     stop listening (e.g. while Afi is talking, so it doesn't hear itself)
 //   resume    start listening again with a fresh transcript
+//   speak {"voice":"Samantha","text":"..."}   say text; emits {"t":"spoken"} when done
+//   hush      stop speaking now
+//
+// Afi speaks through this same audio engine with Apple's voice processing (echo
+// cancellation) on, so the microphone hears the user rather than Afi's own voice.
+// That's what lets "stop" or "got it" cut Afi off mid-sentence.
 import AVFoundation
 import Foundation
 import Speech
@@ -33,14 +39,32 @@ final class Listener {
     private var consecutiveErrors = 0
     private var peak: Float = 0
     private var levelTimer: Timer?
+    private let player = AVAudioPlayerNode()
+    private let synth = AVSpeechSynthesizer()
+    private var speakGen = 0
+    private var playerFormat: AVAudioFormat?
 
     init(recognizer: SFSpeechRecognizer) {
         self.recognizer = recognizer
+        engine.attach(player)
+        _ = engine.mainMixerNode // voice processing needs the output side too
     }
 
     func start() {
         guard !running else { return }
         let input = engine.inputNode
+        if !input.isVoiceProcessingEnabled {
+            do {
+                try input.setVoiceProcessingEnabled(true)
+                if #available(macOS 14.0, *) {
+                    // Don't turn down music or calls in other apps while listening.
+                    input.voiceProcessingOtherAudioDuckingConfiguration =
+                        AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
+                }
+            } catch {
+                emit(["t": "recognizer", "msg": "Echo cancellation unavailable: \(error.localizedDescription)"])
+            }
+        }
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0 else {
             emit(["t": "error", "msg": "No microphone found."])
@@ -49,7 +73,9 @@ final class Listener {
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self = self else { return }
-            self.request?.append(buffer)
+            // With voice processing on, the input can have many channels; the cleaned-up
+            // voice is channel 0, and the recognizer wants mono.
+            self.request?.append(self.mono(buffer) ?? buffer)
             // Track the loudest sample, reported every few seconds so problems can be diagnosed.
             if let ch = buffer.floatChannelData?[0] {
                 for i in 0..<Int(buffer.frameLength) { self.peak = max(self.peak, abs(ch[i])) }
@@ -64,7 +90,8 @@ final class Listener {
         }
         running = true
         newTask()
-        emit(["t": "ready", "onDevice": String(recognizer.supportsOnDeviceRecognition), "device": format.description])
+        emit(["t": "ready", "onDevice": String(recognizer.supportsOnDeviceRecognition), "device": format.description,
+              "echoCancel": String(input.isVoiceProcessingEnabled)])
         levelTimer?.invalidate()
         levelTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             guard let self = self else { return }
@@ -75,12 +102,86 @@ final class Listener {
 
     func stop() {
         guard running else { return }
+        hush()
         running = false
         restartTimer?.invalidate()
         levelTimer?.invalidate()
         endTask()
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
+    }
+
+    private func mono(_ buf: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard buf.format.channelCount > 1, let src = buf.floatChannelData?[0],
+              let fmt = AVAudioFormat(standardFormatWithSampleRate: buf.format.sampleRate, channels: 1),
+              let out = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: buf.frameLength),
+              let dst = out.floatChannelData?[0] else { return nil }
+        out.frameLength = buf.frameLength
+        dst.update(from: src, count: Int(buf.frameLength))
+        return out
+    }
+
+    // MARK: speaking
+
+    func speak(voice: String, text: String) {
+        hush()
+        if !running { start() }
+        speakGen += 1
+        let gen = speakGen
+        let utterance = AVSpeechUtterance(string: text)
+        if let v = AVSpeechSynthesisVoice.speechVoices().first(where: { $0.name == voice || $0.identifier == voice }) {
+            utterance.voice = v
+        }
+        var pending = 0
+        var written = false
+        synth.write(utterance) { [weak self] buffer in
+            guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+            DispatchQueue.main.async {
+                guard let self = self, gen == self.speakGen else { return }
+                if pcm.frameLength == 0 {
+                    written = true
+                    if pending == 0 { self.finished(gen) }
+                    return
+                }
+                guard let floatBuf = self.toFloat(pcm) else { return }
+                if self.playerFormat != floatBuf.format {
+                    self.player.stop()
+                    self.engine.disconnectNodeOutput(self.player)
+                    self.engine.connect(self.player, to: self.engine.mainMixerNode, format: floatBuf.format)
+                    self.playerFormat = floatBuf.format
+                }
+                pending += 1
+                self.player.scheduleBuffer(floatBuf) {
+                    DispatchQueue.main.async {
+                        pending -= 1
+                        if written && pending == 0 { self.finished(gen) }
+                    }
+                }
+                if !self.player.isPlaying { self.player.play() }
+            }
+        }
+    }
+
+    func hush() {
+        speakGen += 1
+        synth.stopSpeaking(at: .immediate)
+        player.stop()
+    }
+
+    private func finished(_ gen: Int) {
+        guard gen == speakGen else { return }
+        emit(["t": "spoken"])
+    }
+
+    /// The synthesizer often produces 16-bit samples; the player node wants Float32.
+    private func toFloat(_ buf: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        if buf.format.commonFormat == .pcmFormatFloat32 && !buf.format.isInterleaved { return buf }
+        guard let fmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: buf.format.sampleRate,
+                                      channels: buf.format.channelCount, interleaved: false),
+              let conv = AVAudioConverter(from: buf.format, to: fmt),
+              let out = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: buf.frameLength) else { return nil }
+        do { try conv.convert(to: out, from: buf) } catch { return nil }
+        return out
     }
 
     func restart() {
@@ -167,7 +268,14 @@ DispatchQueue.global().async {
     while let line = readLine() {
         let cmd = line.trimmingCharacters(in: .whitespaces)
         DispatchQueue.main.async {
+            if cmd.hasPrefix("speak "),
+               let data = cmd.dropFirst(6).data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: String] {
+                listener.speak(voice: obj["voice"] ?? "", text: obj["text"] ?? "")
+                return
+            }
             switch cmd {
+            case "hush": listener.hush()
             case "restart": listener.restart()
             case "pause": listener.stop()
             case "resume": listener.start()

@@ -247,7 +247,8 @@ async function say(text: string, voice = config.get().voice): Promise<void> {
   wake.listenWhileSpeaking(text);
   emit({ type: "voice", state: "speaking" });
   try {
-    await exec("/usr/bin/say", [...(voice ? ["-v", voice] : []), text.slice(0, 4000)], { signal: abort.signal, timeoutMs: 600_000 });
+    if (wake.running) await wake.speak(voice, text.slice(0, 4000), abort.signal);
+    else await exec("/usr/bin/say", [...(voice ? ["-v", voice] : []), text.slice(0, 4000)], { signal: abort.signal, timeoutMs: 600_000 });
   } finally {
     if (speech === abort) {
       speech = null;
