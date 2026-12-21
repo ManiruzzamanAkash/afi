@@ -13,6 +13,7 @@ const DEFAULTS: Settings = {
   autoApprove: false,
   allowRules: [],
   askOnlyRisky: true,
+  listenSeconds: 0,
   defaultCwd: path.join(os.homedir(), "workspace"),
   whisperModel: "",
   openAtLogin: true,

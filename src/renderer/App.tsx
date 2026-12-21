@@ -287,7 +287,7 @@ export function App() {
       {voice.state !== "idle" && (
         <div className="listening">
           <span className="pulse" />{" "}
-          {voice.state === "speaking" ? "Speaking… say “stop” or press Esc" : voice.state === "heard" ? `“${voice.text}”` : voice.text || "Listening…"}
+          {voice.state === "speaking" ? "Speaking… say “stop” or press Esc" : voice.state === "heard" ? `“${voice.text}”` : `${voice.text || "Listening…"}  Say “bye” or press Esc when you're done.`}
         </div>
       )}
 
@@ -325,6 +325,15 @@ export function App() {
               </select>
               <button onClick={() => window.afi.testVoice(settings.voice)}>▶︎</button>
             </span>
+          </label>
+          <label>
+            Keep listening after “Hey Afi”
+            <select value={settings.listenSeconds} onChange={(e) => save({ listenSeconds: Number(e.target.value) })}>
+              <option value={0}>Until I say “bye” or press Esc</option>
+              <option value={30}>30 seconds of silence</option>
+              <option value={60}>1 minute of silence</option>
+              <option value={300}>5 minutes of silence</option>
+            </select>
           </label>
           <label>
             Your name

@@ -36,9 +36,16 @@ assert.equal(m.state, "paused");
 
 // 1b. "Hey Afi" and then nothing: back to waiting.
 m = new WakeMachine();
+m.idleMs = 0; // default setting: keep listening until "bye"/Esc
 m.listenForWake();
 m.onTranscript("hey Afi", 0);
-assert.deepEqual(kinds(m.tick(8100)), ["timeout"]);
+assert.deepEqual(kinds(m.tick(600_000)).filter((k) => k !== "greet"), []);
+m = new WakeMachine();
+m.idleMs = 30_000;
+m.listenForWake();
+m.onTranscript("hey Afi", 0);
+assert.deepEqual(kinds(m.tick(29_000)), ["greet"]);
+assert.deepEqual(kinds(m.tick(30_100)), ["timeout"]);
 assert.equal(m.state, "wake");
 
 // 2. One breath: "Hey Afi, what's on my calendar" -> command without a greeting.
@@ -51,6 +58,7 @@ assert.deepEqual(kinds(m.tick(2100)), ["command:what's on my calendar"]);
 
 // 3. Greeted but silent: time out and go back to waiting for "Hey Afi".
 m = new WakeMachine();
+m.idleMs = 8000;
 m.listenForCommand(0);
 assert.deepEqual(kinds(m.tick(7000)), []);
 assert.deepEqual(kinds(m.tick(8100)), ["timeout"]);

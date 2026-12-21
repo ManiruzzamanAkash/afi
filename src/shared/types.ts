@@ -15,6 +15,8 @@ export interface Settings {
   autoApprove: boolean;
   /** Ask only before risky actions (deleting, sudo, system changes). On by default. */
   askOnlyRisky: boolean;
+  /** Seconds of silence before Afi stops listening for a follow-up; 0 = until you say "bye" or press Esc. */
+  listenSeconds: number;
   /** Kinds of action the user chose "Always allow" for, e.g. "AppleScript" or "Shell: brew". */
   allowRules: string[];
   /** Working directory for shell and Claude Code when none is given. */

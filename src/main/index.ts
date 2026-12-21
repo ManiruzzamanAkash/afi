@@ -110,6 +110,7 @@ function registerHotkey(): boolean {
 /** Stop the running task; any pending Allow/Deny card counts as Deny. */
 function stopTask(): void {
   stopSpeaking();
+  endConversation();
   voiceAnswer?.("");
   for (const resolve of pendingConfirms.values()) resolve(false);
   pendingConfirms.clear();
@@ -223,9 +224,17 @@ async function askByVoice(question: string): Promise<boolean | null> {
 }
 
 /** Saying one of these ends a voice conversation. */
-const DONE_PHRASES = /^(stop|cancel|never ?mind|no thanks|thanks|thank you|that's all|that is all|that's it|bye|goodbye|nothing|no)\b/;
+const DONE_PHRASES = /^(stop|cancel|never ?mind|no thanks|thanks|thank you|that's all|that is all|that's it|bye|bye bye|goodbye|good bye|nothing|no|stop listening|go to sleep)\b/;
+
+/** End a voice conversation: Afi goes back to waiting for "Hey Afi". */
+function endConversation(): void {
+  if (!wake.inConversation) return;
+  wake.listenForWake();
+  emit({ type: "voice", state: "idle" });
+}
 
 function applyWakeWord(): void {
+  wake.setIdleTimeout(config.get().listenSeconds * 1000);
   const on = config.get().wakeWord && config.get().engine !== "" && wake.available() && !process.env.AFI_SMOKE;
   if (on && !wake.running) wake.start();
   if (!on && wake.running) wake.stop();
@@ -312,7 +321,7 @@ function wireIpc(): void {
       throw new Error(`${patch.hotkey} is already used by another app. Try a different shortcut.`);
     }
     if ("openAtLogin" in patch) applyLoginItem();
-    if ("wakeWord" in patch || "engine" in patch) applyWakeWord();
+    if ("wakeWord" in patch || "engine" in patch || "listenSeconds" in patch) applyWakeWord();
     return next;
   });
   ipcMain.handle("afi:apikey:save", async (_e, key: string) => {
@@ -335,7 +344,10 @@ function wireIpc(): void {
     const ready = kind === "claude-code" ? claudeCode === "ready" : kind === "api" && credentials.has();
     return { auth: ready ? "ok" : "missing", engine: kind, claudeCode, voice: voice.ok ? "ok" : "missing", voiceHint: voice.hint };
   });
-  ipcMain.handle("afi:hide", () => win?.hide());
+  ipcMain.handle("afi:hide", () => {
+    endConversation();
+    win?.hide();
+  });
   ipcMain.handle("afi:voices", englishVoices);
   ipcMain.handle("afi:voice:test", (_e, voice: string) => {
     const name = config.get().userName.trim();

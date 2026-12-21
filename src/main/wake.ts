@@ -9,7 +9,7 @@ const NAME = "afi|afe|aafi|affi|affy|afy|afee|aafee|afie|afia|aphi|avi|ofi|offie
 const WAKE = new RegExp(`\\b(?:(?:hey|hi|hello|ok|okay|a)\\s+)?(?:${NAME})\\b|\\b(?:hey|hi)\\s+(?:fi|fe|fee|fey|iffy)\\b`);
 const SILENCE_MS = 1400; // a pause this long ends a request
 const GREET_AFTER_MS = 1200; // "Hey Afi" followed by this much quiet: greet and wait
-const COMMAND_TIMEOUT_MS = 8000; // greeted but nothing said: go back to waiting
+const DEFAULT_IDLE_MS = 120_000; // silence this long ends a conversation (0 = never)
 
 export type WakeAction =
   | { type: "wake" } // heard "Hey Afi"
@@ -65,6 +65,8 @@ export class WakeMachine {
   private text = "";
   private spoken = "";
   private greeted = false;
+  /** How long Afi keeps listening without hearing anything. 0 = until told to stop. */
+  idleMs = DEFAULT_IDLE_MS;
   private lastChange = 0;
   private since = 0;
 
@@ -140,7 +142,7 @@ export class WakeMachine {
     if (this.state === "afterWake") {
       if (this.text && now - this.lastChange >= SILENCE_MS) return this.finish();
       // No spoken greeting: it made people wait. Keep listening, just signal it once.
-      if (!this.text && now - this.since >= COMMAND_TIMEOUT_MS) return [{ type: "timeout" }, ...this.listenForWake()];
+      if (!this.text && this.idle(now)) return [{ type: "timeout" }, ...this.listenForWake()];
       if (!this.text && !this.greeted && now - this.since >= GREET_AFTER_MS) {
         this.greeted = true;
         return [{ type: "greet" }];
@@ -148,9 +150,13 @@ export class WakeMachine {
     }
     if (this.state === "command") {
       if (this.text && now - this.lastChange >= SILENCE_MS) return this.finish();
-      if (!this.text && now - this.since >= COMMAND_TIMEOUT_MS) return [{ type: "timeout" }, ...this.listenForWake()];
+      if (!this.text && this.idle(now)) return [{ type: "timeout" }, ...this.listenForWake()];
     }
     return [];
+  }
+
+  private idle(now: number): boolean {
+    return this.idleMs > 0 && now - this.since >= this.idleMs;
   }
 
   private finish(): WakeAction[] {
@@ -253,6 +259,15 @@ export class WakeListener {
 
   pause(): void {
     if (this.child) this.apply(this.machine.pause());
+  }
+
+  setIdleTimeout(ms: number): void {
+    this.machine.idleMs = ms;
+  }
+
+  /** True while Afi is in a conversation (listening for a request without "Hey Afi"). */
+  get inConversation(): boolean {
+    return this.machine.state === "afterWake" || this.machine.state === "command";
   }
 
   /** After the greeting, listen for the request without needing "Hey Afi". */
