@@ -7,7 +7,7 @@ type Item =
   | { kind: "user"; text: string }
   | { kind: "assistant"; text: string }
   | { kind: "tool"; id: string; summary: string; state: "running" | "ok" | "failed"; output?: string }
-  | { kind: "confirm"; id: string; name: string; summary: string; detail: string; answered?: boolean }
+  | { kind: "confirm"; id: string; name: string; summary: string; detail: string; always?: string; answered?: boolean }
   | { kind: "error"; text: string };
 
 type Status = Awaited<ReturnType<Window["afi"]["status"]>>;
@@ -22,7 +22,7 @@ function reduce(items: Item[], e: AgentEvent): Item[] {
       if (last?.kind === "assistant") return [...items.slice(0, -1), { ...last, text: last.text + e.delta }];
       return [...items, { kind: "assistant", text: e.delta }];
     case "confirm":
-      return [...items, { kind: "confirm", id: e.id, name: e.name, summary: e.summary, detail: e.detail }];
+      return [...items, { kind: "confirm", id: e.id, name: e.name, summary: e.summary, detail: e.detail, always: e.always }];
     case "tool_start":
       return [...items, { kind: "tool", id: e.id, summary: e.summary, state: "running" }];
     case "tool_end": {
@@ -200,8 +200,8 @@ export function App() {
     else if (r.text) submit(r.text);
   };
 
-  const answer = (id: string, allow: boolean) => {
-    window.afi.answerConfirm(id, allow);
+  const answer = (id: string, allow: boolean, always = false) => {
+    window.afi.answerConfirm(id, allow, always);
     setItems((prev) => prev.map((i) => (i.kind === "confirm" && i.id === id ? { ...i, answered: true } : i)));
   };
 
@@ -297,6 +297,18 @@ export function App() {
               Change how Afi connects to Claude
             </button>
           </label>
+          {settings.allowRules.length > 0 && (
+            <label>
+              Always allowed
+              <span className="rules">
+                {settings.allowRules.map((r) => (
+                  <button key={r} title="Click to ask again for this" onClick={() => save({ allowRules: settings.allowRules.filter((x) => x !== r) })}>
+                    {r} ✕
+                  </button>
+                ))}
+              </span>
+            </label>
+          )}
           <label className="check danger">
             <input type="checkbox" checked={settings.autoApprove} onChange={(e) => save({ autoApprove: e.target.checked })} />
             Run risky actions without asking
@@ -342,7 +354,12 @@ export function App() {
                   {!it.answered && (
                     <div className="actions">
                       <button className="deny" onClick={() => answer(it.id, false)}>Deny</button>
-                      <button className="allow" onClick={() => answer(it.id, true)}>Allow</button>
+                      <button className="allow" onClick={() => answer(it.id, true)}>Allow once</button>
+                      {it.always && (
+                        <button className="allow" title={`Never ask again before ${it.always}`} onClick={() => answer(it.id, true, true)}>
+                          Always allow
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

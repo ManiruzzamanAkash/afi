@@ -26,7 +26,13 @@ export class AnthropicModel implements ModelClient {
   }
 }
 
-export type ConfirmFn = (req: { id: string; name: string; summary: string; detail: string }) => Promise<boolean>;
+export type ConfirmFn = (req: {
+  id: string;
+  name: string;
+  summary: string;
+  detail: string;
+  input: Record<string, unknown>;
+}) => Promise<boolean>;
 
 function systemPrompt(s: Settings): string {
   return [
@@ -157,7 +163,13 @@ export class Agent {
     const settings = this.getSettings();
 
     if (tool.risk(input) === "confirm" && !settings.autoApprove) {
-      const allowed = await confirm({ id: use.id, name: tool.name, summary, detail: JSON.stringify(input, null, 2) });
+      const allowed = await confirm({
+        id: use.id,
+        name: tool.name,
+        summary,
+        detail: JSON.stringify(input, null, 2),
+        input: input as Record<string, unknown>,
+      });
       if (!allowed) {
         emit({ type: "tool_end", id: use.id, ok: false, output: "Denied" });
         return errorResult(use.id, "The user denied this action.");

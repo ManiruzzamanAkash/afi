@@ -11,6 +11,7 @@ const DEFAULTS: Settings = {
   hotkey: "Alt+Space",
   speakReplies: false,
   autoApprove: false,
+  allowRules: [],
   defaultCwd: path.join(os.homedir(), "workspace"),
   whisperModel: "",
   openAtLogin: true,

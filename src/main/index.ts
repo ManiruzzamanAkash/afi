@@ -4,6 +4,7 @@ import type { AgentEvent } from "../shared/types";
 import { Agent, AnthropicModel } from "./agent";
 import { ClaudeCodeEngine, claudeCodeStatus } from "./claudeCodeEngine";
 import { ConfigStore } from "./config";
+import { describeRule, isHarmless, ruleFor } from "./permissions";
 import { Credentials } from "./credentials";
 import { AppleSpeech, FirstAvailable, WhisperCpp } from "./stt";
 import { TOOLS, ToolRegistry } from "./tools";
@@ -28,6 +29,7 @@ const stt = new FirstAvailable([
   new WhisperCpp(() => config.get().whisperModel),
 ]);
 const pendingConfirms = new Map<string, (allow: boolean) => void>();
+const pendingRules = new Map<string, string>();
 // "Hey Afi": an always-on, on-device listener bundled in the packaged app.
 const wake = new WakeListener(
   app.isPackaged ? path.join(process.resourcesPath, "afi-listen") : null,
@@ -123,9 +125,21 @@ async function runRequest(text: string, spoken: boolean): Promise<void> {
     if (spoken) await say("I'm still working on the last thing.");
     return;
   }
-  await engine().send(text, emit, (req) => {
+  await engine().send(text, emit, async (req) => {
+    const action = { tool: req.name, input: req.input };
+    if (isHarmless(action)) return true;
+    const rule = ruleFor(action);
+    if (rule && config.get().allowRules.includes(rule)) return true;
     showWindow();
-    emit({ type: "confirm", ...req });
+    emit({
+      type: "confirm",
+      id: req.id,
+      name: req.name,
+      summary: req.summary,
+      detail: req.detail,
+      always: rule ? describeRule(rule) : undefined,
+    });
+    if (rule) pendingRules.set(req.id, rule);
     return new Promise<boolean>((resolve) => pendingConfirms.set(req.id, resolve));
   });
   if (spoken || config.get().speakReplies) await speakLastReply();
@@ -198,7 +212,13 @@ async function englishVoices(): Promise<string[]> {
 
 function wireIpc(): void {
   ipcMain.handle("afi:send", (_e, text: string) => runRequest(text, false));
-  ipcMain.handle("afi:confirm", (_e, id: string, allow: boolean) => {
+  ipcMain.handle("afi:confirm", (_e, id: string, allow: boolean, always?: boolean) => {
+    const rule = pendingRules.get(id);
+    if (allow && always && rule) {
+      const rules = config.get().allowRules;
+      if (!rules.includes(rule)) config.update({ allowRules: [...rules, rule] });
+    }
+    pendingRules.delete(id);
     pendingConfirms.get(id)?.(allow);
     pendingConfirms.delete(id);
   });

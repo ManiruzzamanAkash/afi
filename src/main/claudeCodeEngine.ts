@@ -62,6 +62,7 @@ export class ClaudeCodeEngine {
         name: toolName,
         summary: summarize(toolName, input),
         detail: JSON.stringify(input, null, 2),
+        input,
       });
       return allowed ? { behavior: "allow" } : { behavior: "deny", message: "The user denied this action." };
     };
@@ -128,6 +129,7 @@ const MAC_PROMPT = [
   "You are running inside Afi, a voice and text assistant that operates the user's Mac for them.",
   `The user's home is ${os.homedir()}. Requests may be about anything on the Mac, not only code.`,
   "Act rather than explain. Useful commands: `open -a <App>` to launch apps, `open <url>` for web pages,",
+  "`osascript -e 'tell application \"<App>\" to quit'` to close an app (run it as one plain command so it needs no approval),",
   "`osascript` for app automation (Safari/Chrome tabs, Music, Finder, System Events),",
   "`screencapture -x /tmp/afi.jpg` then Read the file to look at the screen,",
   "`code <path>` (or `open -a 'Visual Studio Code' <path>`) for VS Code, `say` to speak.",

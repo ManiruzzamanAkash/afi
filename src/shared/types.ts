@@ -13,6 +13,8 @@ export interface Settings {
   speakReplies: boolean;
   /** Skip the confirmation card for risky tools. Off by default. */
   autoApprove: boolean;
+  /** Kinds of action the user chose "Always allow" for, e.g. "AppleScript" or "Shell: brew". */
+  allowRules: string[];
   /** Working directory for shell and Claude Code when none is given. */
   defaultCwd: string;
   /** Optional path to a whisper.cpp ggml model (for voice input). */
@@ -34,7 +36,7 @@ export type AgentEvent =
   | { type: "turn_end" }
   | { type: "tool_start"; id: string; name: string; summary: string }
   | { type: "tool_end"; id: string; ok: boolean; output: string }
-  | { type: "confirm"; id: string; name: string; summary: string; detail: string }
+  | { type: "confirm"; id: string; name: string; summary: string; detail: string; always?: string }
   | { type: "error"; message: string }
   | { type: "voice"; state: "listening" | "heard" | "idle"; text?: string }
   | { type: "done" };
@@ -44,7 +46,7 @@ export interface AfiBridge {
   send(text: string): Promise<void>;
   stop(): Promise<void>;
   reset(): Promise<void>;
-  answerConfirm(id: string, allow: boolean): Promise<void>;
+  answerConfirm(id: string, allow: boolean, always?: boolean): Promise<void>;
   transcribe(wav: ArrayBuffer): Promise<{ text?: string; error?: string }>;
   getSettings(): Promise<Settings>;
   saveSettings(s: Partial<Settings>): Promise<Settings>;
