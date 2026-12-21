@@ -161,13 +161,13 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (busy) window.afi.stop();
+        if (busy || voice.state === "speaking") window.afi.stop();
         else window.afi.hide();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy]);
+  }, [busy, voice.state]);
 
   const submit = (text = input) => {
     const t = text.trim();
@@ -228,7 +228,7 @@ export function App() {
         <button className={`mic ${recording ? "on" : ""}`} onClick={toggleMic} title="Talk to Afi" disabled={busy || transcribing}>
           {transcribing ? "…" : recording ? "■" : "🎙"}
         </button>
-        {busy ? (
+        {busy || voice.state === "speaking" ? (
           <button onClick={() => window.afi.stop()} title="Stop">Stop</button>
         ) : (
           <button onClick={() => { window.afi.reset(); setItems([]); }} title="New conversation">New</button>
@@ -239,7 +239,8 @@ export function App() {
       {notice && <div className="banner">{notice}</div>}
       {voice.state !== "idle" && (
         <div className="listening">
-          <span className="pulse" /> {voice.text ? `“${voice.text}”` : "Listening…"}
+          <span className="pulse" />{" "}
+          {voice.state === "speaking" ? "Speaking… say “stop” or press Esc" : voice.text ? `“${voice.text}”` : "Listening…"}
         </div>
       )}
 

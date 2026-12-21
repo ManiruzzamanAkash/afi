@@ -38,7 +38,7 @@ export type AgentEvent =
   | { type: "tool_end"; id: string; ok: boolean; output: string }
   | { type: "confirm"; id: string; name: string; summary: string; detail: string; always?: string }
   | { type: "error"; message: string }
-  | { type: "voice"; state: "listening" | "heard" | "idle"; text?: string }
+  | { type: "voice"; state: "listening" | "heard" | "speaking" | "idle"; text?: string }
   | { type: "done" };
 
 /** The API exposed on window.afi by the preload script. */

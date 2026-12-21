@@ -1,6 +1,6 @@
 // Tests the "Hey Afi" state machine with scripted transcripts and a fake clock.
 const assert = require("node:assert/strict");
-const { WakeMachine, afterWakeWord } = require("../dist/main/wake");
+const { WakeMachine, afterWakeWord, isInterruption } = require("../dist/main/wake");
 
 assert.equal(afterWakeWord("Hey Afi"), "");
 assert.equal(afterWakeWord("hey, Affy open Safari"), "open safari");
@@ -48,5 +48,18 @@ m.listenForCommand(0);
 assert.deepEqual(kinds(m.tick(7000)), []);
 assert.deepEqual(kinds(m.tick(8100)), ["timeout"]);
 assert.equal(m.state, "wake");
+
+// 4. Talking over Afi. Its own voice (echoed into the mic) must not stop it.
+const story = "Once upon a time a fox found a key. Okay, said the owl, let's open the door.";
+assert.equal(isInterruption("Once upon a time a fox found a key", story), false);
+assert.equal(isInterruption("Okay said the owl", story), false);
+assert.equal(isInterruption("a fox found a key OK got it", story), true);
+assert.equal(isInterruption("Stop", story), true);
+assert.equal(isInterruption("hey Afi", story), true);
+m = new WakeMachine();
+m.listenWhileSpeaking(story);
+assert.deepEqual(kinds(m.onTranscript("once upon a time", 0)), []);
+assert.deepEqual(kinds(m.onTranscript("once upon a time stop", 500)), ["interrupt"]);
+assert.equal(m.state, "paused");
 
 console.log("wake word ok");

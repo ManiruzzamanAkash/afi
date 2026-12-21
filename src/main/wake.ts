@@ -17,7 +17,23 @@ export type WakeAction =
   | { type: "heard"; text: string } // live transcript of the request, for the UI
   | { type: "command"; text: string } // the finished request
   | { type: "timeout" } // greeted, but the user said nothing
+  | { type: "interrupt" } // the user talked over Afi ("stop", "OK got it"): stop speaking
   | { type: "helper"; cmd: "restart" | "pause" | "resume" };
+
+// Said while Afi is talking, these cut it off. Afi hears its own voice through the
+// mic too, so a phrase only counts if it isn't in what Afi itself is saying.
+const INTERRUPT = new RegExp(
+  `\\b(?:stop|enough|got it|ok(?:ay)? got it|shut up|be quiet|quiet|cancel|never ?mind|ok(?:ay)?|thanks|thank you|alright|wait|(?:hey|hi) (?:${NAME}))\\b`,
+  "g",
+);
+
+/** True when the transcript contains a stop phrase that Afi's own speech doesn't. */
+export function isInterruption(transcript: string, spoken: string): boolean {
+  const heard = normalize(transcript);
+  const own = ` ${normalize(spoken)} `;
+  for (const m of heard.matchAll(INTERRUPT)) if (!own.includes(` ${m[0]} `)) return true;
+  return false;
+}
 
 function normalize(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, " ").replace(/\s+/g, " ").trim();
@@ -40,8 +56,9 @@ export function afterWakeWord(text: string): string | null {
  * tested with a scripted clock. Feed it transcripts and ticks; act on what it returns.
  */
 export class WakeMachine {
-  state: "wake" | "afterWake" | "command" | "paused" = "paused";
+  state: "wake" | "afterWake" | "command" | "speaking" | "paused" = "paused";
   private text = "";
+  private spoken = "";
   private lastChange = 0;
   private since = 0;
 
@@ -57,6 +74,13 @@ export class WakeMachine {
     this.text = "";
     this.since = now;
     this.lastChange = now;
+    return [{ type: "helper", cmd: "resume" }, { type: "helper", cmd: "restart" }];
+  }
+
+  /** While Afi talks, listen only for the user cutting in. */
+  listenWhileSpeaking(spoken: string): WakeAction[] {
+    this.state = "speaking";
+    this.spoken = spoken;
     return [{ type: "helper", cmd: "resume" }, { type: "helper", cmd: "restart" }];
   }
 
@@ -88,6 +112,8 @@ export class WakeMachine {
         }
         return [];
       }
+      case "speaking":
+        return isInterruption(transcript, this.spoken) ? [...this.pause(), { type: "interrupt" }] : [];
       case "command": {
         const t = normalize(transcript);
         if (t !== this.text) {
@@ -175,6 +201,19 @@ export class WakeListener {
   /** After Afi finishes a voice request (and has spoken), wait for "Hey Afi" again. */
   listenForWake(): void {
     if (this.child) this.apply(this.machine.listenForWake());
+  }
+
+  get state(): WakeMachine["state"] {
+    return this.machine.state;
+  }
+
+  /** Listen for "stop" / "OK got it" while Afi speaks `text`. */
+  listenWhileSpeaking(text: string): void {
+    if (this.child) this.apply(this.machine.listenWhileSpeaking(text));
+  }
+
+  pause(): void {
+    if (this.child) this.apply(this.machine.pause());
   }
 
   /** After the greeting, listen for the request without needing "Hey Afi". */

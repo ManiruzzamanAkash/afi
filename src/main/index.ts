@@ -109,6 +109,7 @@ function registerHotkey(): boolean {
 
 /** Stop the running task; any pending Allow/Deny card counts as Deny. */
 function stopTask(): void {
+  stopSpeaking();
   for (const resolve of pendingConfirms.values()) resolve(false);
   pendingConfirms.clear();
   engines.forEach((e) => e.stop());
@@ -147,6 +148,9 @@ async function runRequest(text: string, spoken: boolean): Promise<void> {
 
 async function onWake(a: WakeAction): Promise<void> {
   switch (a.type) {
+    case "interrupt":
+      stopSpeaking();
+      break;
     case "wake":
       showWindow();
       emit({ type: "voice", state: "listening" });
@@ -190,8 +194,36 @@ function applyWakeWord(): void {
   if (!on && wake.running) wake.stop();
 }
 
-function say(text: string, voice = config.get().voice) {
-  return exec("/usr/bin/say", [...(voice ? ["-v", voice] : []), text.slice(0, 600)]);
+let speech: AbortController | null = null;
+
+/**
+ * Speak `text`. While speaking, Afi listens for "stop" / "OK got it" and cuts itself
+ * off; the Stop button and Esc do the same. Afterwards the listener goes back to
+ * what it was doing (or stays paused for the voice flow to decide what's next).
+ */
+async function say(text: string, voice = config.get().voice): Promise<void> {
+  stopSpeaking();
+  const abort = new AbortController();
+  speech = abort;
+  const before = wake.running ? wake.state : "paused";
+  wake.listenWhileSpeaking(text);
+  emit({ type: "voice", state: "speaking" });
+  try {
+    await exec("/usr/bin/say", [...(voice ? ["-v", voice] : []), text.slice(0, 4000)], { signal: abort.signal, timeoutMs: 600_000 });
+  } finally {
+    if (speech === abort) {
+      speech = null;
+      emit({ type: "voice", state: "idle" });
+    }
+    if (before === "wake") wake.listenForWake();
+    else if (before === "command") wake.listenForCommand();
+    else wake.pause();
+  }
+}
+
+function stopSpeaking(): void {
+  speech?.abort();
+  speech = null;
 }
 
 const NOVELTY_VOICES = new Set([
