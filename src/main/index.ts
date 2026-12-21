@@ -10,6 +10,8 @@ import { TOOLS, ToolRegistry } from "./tools";
 import { exec } from "./tools/exec";
 import { WakeListener, type WakeAction } from "./wake";
 
+// Tests can run a separate copy next to the installed app.
+if (process.env.AFI_USER_DATA) app.setPath("userData", process.env.AFI_USER_DATA);
 if (!app.requestSingleInstanceLock()) app.quit();
 
 const config = new ConfigStore(app.getPath("userData"));
@@ -252,7 +254,7 @@ app.whenReady().then(() => {
     };
     win.webContents.on("did-fail-load", (_e, _c, desc) => fail(`load: ${desc}`));
     win.webContents.on("console-message", (e) => {
-      if (e.level === "error") fail(`renderer console: ${e.message}`);
+      if (e.level === "error" && !process.env.AFI_SMOKE_SEND) fail(`renderer console: ${e.message}`);
     });
     win.webContents.once("did-finish-load", async () => {
       await new Promise((r) => setTimeout(r, 800));
@@ -267,6 +269,14 @@ app.whenReady().then(() => {
       }
       const sdk = await import("@anthropic-ai/claude-agent-sdk").then(() => "ok", (e) => `FAILED ${e}`);
       console.log(`[afi] smoke: claude-agent-sdk import ${sdk}, claude code ${await claudeCodeStatus()}`);
+      if (process.env.AFI_SMOKE_SEND) {
+        const errors: string[] = [];
+        win!.webContents.on("console-message", (e) => errors.push(`${e.level}: ${e.message}`));
+        await runRequest(process.env.AFI_SMOKE_SEND, false);
+        await new Promise((r) => setTimeout(r, 1000));
+        const text = await win!.webContents.executeJavaScript(`document.body.innerText`);
+        console.log(`[afi] smoke: after send, page text:\n${text}\n[afi] console: ${JSON.stringify(errors)}`);
+      }
       console.log(`[afi] smoke: overlay mounted, bridge ok, setup screen ${ui.setup ? "shown" : "hidden"}, hotkey ${hotkeyOk ? "ok" : "failed"}`);
       app.exit(hotkeyOk ? 0 : 1);
     });

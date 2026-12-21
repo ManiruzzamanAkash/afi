@@ -149,7 +149,11 @@ export function App() {
     };
   }, []);
 
-  useEffect(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), [items]);
+  // Braces matter: newer Chromium returns a Promise from scrollIntoView, and React
+  // treats any returned value as a cleanup function, which blanked the window.
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [items]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
