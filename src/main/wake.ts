@@ -3,7 +3,10 @@ import fs from "node:fs";
 import readline from "node:readline";
 
 // Speech recognizers spell an unfamiliar name many ways; accept the common ones.
-const WAKE = /\b(?:hey|hi|hello|ok|okay|a)\s+(?:afi|affi|affy|afy|aafi|afee|avi|aphi|ofi|offie|afia|alfie|after)\b/;
+const NAME = "afi|afe|aafi|affi|affy|afy|afee|aafee|afie|afia|aphi|avi|ofi|offie|effie|effi|ifi";
+// "Hey Afi" (recognizers often drop the "hey", so the name alone also counts),
+// plus a few mishearings that are only safe after a greeting word.
+const WAKE = new RegExp(`\\b(?:(?:hey|hi|hello|ok|okay|a)\\s+)?(?:${NAME})\\b|\\b(?:hey|hi)\\s+(?:fi|fe|fee|fey|iffy)\\b`);
 const SILENCE_MS = 1400; // a pause this long ends a request
 const GREET_AFTER_MS = 1200; // "Hey Afi" followed by this much quiet: greet and wait
 const COMMAND_TIMEOUT_MS = 8000; // greeted but nothing said: go back to waiting
@@ -21,8 +24,13 @@ function normalize(text: string): string {
 }
 
 /** Text after the wake phrase, or null if there is no wake phrase. */
+// Ordinary words the recognizer sometimes hears for "Afi". Only trusted when the
+// whole utterance is just that word (optionally after "hey"), so normal talk doesn't wake Afi.
+const ALONE = /^(?:(?:hey|hi|a)\s+)?(?:happy|auntie|aunty|ali|ofy|offee|alfie|after)$/;
+
 export function afterWakeWord(text: string): string | null {
   const t = normalize(text);
+  if (ALONE.test(t)) return "";
   const m = WAKE.exec(t);
   return m ? t.slice(m.index + m[0].length).trim() : null;
 }
@@ -122,6 +130,7 @@ export class WakeListener {
     private helperPath: string | null,
     private onAction: (a: WakeAction) => void,
     private onError: (msg: string) => void,
+    private logFile: string | null = null,
   ) {}
 
   available(): boolean {
@@ -137,6 +146,7 @@ export class WakeListener {
     const child = spawn(this.helperPath!, ["en-US"]);
     this.child = child;
     readline.createInterface({ input: child.stdout }).on("line", (line) => {
+      this.log(line);
       let msg: { t: string; text?: string; msg?: string };
       try {
         msg = JSON.parse(line);
@@ -146,7 +156,9 @@ export class WakeListener {
       if (msg.t === "partial" && msg.text) this.apply(this.machine.onTranscript(msg.text, Date.now()));
       if (msg.t === "error" && msg.msg) this.onError(msg.msg);
     });
-    child.on("exit", () => {
+    readline.createInterface({ input: child.stderr }).on("line", (line) => this.log(`stderr: ${line}`));
+    child.on("exit", (code, signal) => {
+      this.log(`exit ${code ?? signal}`);
       this.child = null;
       this.stopTimer();
     });
@@ -170,8 +182,19 @@ export class WakeListener {
     if (this.child) this.apply(this.machine.listenForCommand(Date.now()));
   }
 
+  /** Everything the helper says and every state change goes to a log, for diagnosing voice problems. */
+  private log(line: string): void {
+    if (!this.logFile) return;
+    try {
+      fs.appendFileSync(this.logFile, `${new Date().toISOString()} [${this.machine.state}] ${line}\n`);
+    } catch {
+      /* logging is best effort */
+    }
+  }
+
   private apply(actions: WakeAction[]): void {
     for (const a of actions) {
+      this.log(`action ${JSON.stringify(a)}`);
       if (a.type === "helper") this.child?.stdin.write(`${a.cmd}\n`);
       else this.onAction(a);
     }

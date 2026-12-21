@@ -29,6 +29,10 @@ final class Listener {
     private var generation = 0
     private var running = false
     private var restartTimer: Timer?
+    private var onDevice = true
+    private var consecutiveErrors = 0
+    private var peak: Float = 0
+    private var levelTimer: Timer?
 
     init(recognizer: SFSpeechRecognizer) {
         self.recognizer = recognizer
@@ -44,7 +48,12 @@ final class Listener {
         }
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.request?.append(buffer)
+            guard let self = self else { return }
+            self.request?.append(buffer)
+            // Track the loudest sample, reported every few seconds so problems can be diagnosed.
+            if let ch = buffer.floatChannelData?[0] {
+                for i in 0..<Int(buffer.frameLength) { self.peak = max(self.peak, abs(ch[i])) }
+            }
         }
         engine.prepare()
         do {
@@ -55,13 +64,20 @@ final class Listener {
         }
         running = true
         newTask()
-        emit(["t": "ready"])
+        emit(["t": "ready", "onDevice": String(recognizer.supportsOnDeviceRecognition), "device": format.description])
+        levelTimer?.invalidate()
+        levelTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            emit(["t": "level", "peak": String(format: "%.4f", self.peak)])
+            self.peak = 0
+        }
     }
 
     func stop() {
         guard running else { return }
         running = false
         restartTimer?.invalidate()
+        levelTimer?.invalidate()
         endTask()
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
@@ -84,17 +100,26 @@ final class Listener {
     private func newTask() {
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
-        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+        // Teach the recognizer the wake word; "Afi" isn't a dictionary word.
+        req.contextualStrings = ["Hey Afi", "Afi", "Hi Afi"]
+        if onDevice && recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
         request = req
         let gen = generation
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             guard let self = self, gen == self.generation else { return }
             if let result = result {
+                self.consecutiveErrors = 0
                 emit(["t": "partial", "text": result.bestTranscription.formattedString])
                 if result.isFinal { self.restart() }
-            } else if error != nil {
-                // Tasks end on long silence or errors; just start another.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.restart() }
+            } else if let error = error {
+                let ns = error as NSError
+                self.consecutiveErrors += 1
+                emit(["t": "recognizer", "msg": "\(ns.domain) \(ns.code): \(ns.localizedDescription)", "onDevice": String(self.onDevice)])
+                // If on-device recognition keeps failing (e.g. its model isn't downloaded), use Apple's server instead.
+                if self.consecutiveErrors >= 3 && self.onDevice { self.onDevice = false }
+                // Tasks end on long silence or errors; start another, backing off if errors repeat.
+                let delay = min(5.0, 0.3 * Double(self.consecutiveErrors))
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.restart() }
             }
         }
         // Recognition tasks have a time limit; keep them short so listening never stops.

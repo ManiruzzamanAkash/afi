@@ -7,6 +7,15 @@ assert.equal(afterWakeWord("hey, Affy open Safari"), "open safari");
 assert.equal(afterWakeWord("Okay Avi what's the time"), "what's the time");
 assert.equal(afterWakeWord("I'm working on a fix"), null);
 assert.equal(afterWakeWord("they after all"), null);
+assert.equal(afterWakeWord("AFI"), "");
+assert.equal(afterWakeWord("Afi open Safari"), "open safari");
+assert.equal(afterWakeWord("hey fee"), "");
+assert.equal(afterWakeWord("Hey FE"), "");
+assert.equal(afterWakeWord("AFE"), "");
+assert.equal(afterWakeWord("Happy"), "");
+assert.equal(afterWakeWord("Hey auntie"), "");
+assert.equal(afterWakeWord("I am happy today"), null);
+assert.equal(afterWakeWord("a cup of coffee"), null);
 
 const kinds = (acts) => acts.filter((a) => a.type !== "helper").map((a) => a.type + ("text" in a ? `:${a.text}` : ""));
 

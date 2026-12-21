@@ -34,6 +34,7 @@ const wake = new WakeListener(
     emit({ type: "error", message: msg });
     wake.stop();
   },
+  path.join(app.getPath("logs"), "listen.log"),
 );
 
 let win: BrowserWindow | null = null;
