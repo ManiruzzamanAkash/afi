@@ -1,0 +1,42 @@
+// Types shared by the main process and the overlay UI.
+
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+export interface Settings {
+  model: string;
+  effort: Effort;
+  hotkey: string;
+  speakReplies: boolean;
+  /** Skip the confirmation card for risky tools. Off by default. */
+  autoApprove: boolean;
+  /** Working directory for shell and Claude Code when none is given. */
+  defaultCwd: string;
+  /** Optional path to a whisper.cpp ggml model (for voice input). */
+  whisperModel: string;
+}
+
+/** Events the main process sends to the overlay while a task runs. */
+export type AgentEvent =
+  | { type: "user"; text: string }
+  | { type: "text"; delta: string }
+  | { type: "turn_end" }
+  | { type: "tool_start"; id: string; name: string; summary: string }
+  | { type: "tool_end"; id: string; ok: boolean; output: string }
+  | { type: "confirm"; id: string; name: string; summary: string; detail: string }
+  | { type: "error"; message: string }
+  | { type: "done" };
+
+/** The API exposed on window.afi by the preload script. */
+export interface AfiBridge {
+  send(text: string): Promise<void>;
+  stop(): Promise<void>;
+  reset(): Promise<void>;
+  answerConfirm(id: string, allow: boolean): Promise<void>;
+  transcribe(wav: ArrayBuffer): Promise<{ text?: string; error?: string }>;
+  getSettings(): Promise<Settings>;
+  saveSettings(s: Partial<Settings>): Promise<Settings>;
+  status(): Promise<{ auth: "ok" | "missing"; voice: "ok" | "missing"; voiceHint: string }>;
+  hide(): Promise<void>;
+  onEvent(cb: (e: AgentEvent) => void): () => void;
+  onShown(cb: () => void): () => void;
+}

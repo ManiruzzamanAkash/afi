@@ -1,0 +1,26 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
+import type { AfiBridge, AgentEvent, Settings } from "../shared/types";
+
+const bridge: AfiBridge = {
+  send: (text) => ipcRenderer.invoke("afi:send", text),
+  stop: () => ipcRenderer.invoke("afi:stop"),
+  reset: () => ipcRenderer.invoke("afi:reset"),
+  answerConfirm: (id, allow) => ipcRenderer.invoke("afi:confirm", id, allow),
+  transcribe: (wav) => ipcRenderer.invoke("afi:transcribe", wav),
+  getSettings: () => ipcRenderer.invoke("afi:settings:get"),
+  saveSettings: (s: Partial<Settings>) => ipcRenderer.invoke("afi:settings:save", s),
+  status: () => ipcRenderer.invoke("afi:status"),
+  hide: () => ipcRenderer.invoke("afi:hide"),
+  onEvent(cb) {
+    const h = (_e: IpcRendererEvent, ev: AgentEvent) => cb(ev);
+    ipcRenderer.on("afi:event", h);
+    return () => ipcRenderer.removeListener("afi:event", h);
+  },
+  onShown(cb) {
+    const h = () => cb();
+    ipcRenderer.on("afi:shown", h);
+    return () => ipcRenderer.removeListener("afi:shown", h);
+  },
+};
+
+contextBridge.exposeInMainWorld("afi", bridge);
