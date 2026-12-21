@@ -267,7 +267,11 @@ function wireIpc(): void {
   ipcMain.handle("afi:settings:save", (_e, patch) => {
     const before = config.get().hotkey;
     const next = config.update(patch);
-    if (next.hotkey !== before) registerHotkey();
+    if (next.hotkey !== before && !registerHotkey()) {
+      config.update({ hotkey: before });
+      registerHotkey();
+      throw new Error(`${patch.hotkey} is already used by another app. Try a different shortcut.`);
+    }
     if ("openAtLogin" in patch) applyLoginItem();
     if ("wakeWord" in patch || "engine" in patch) applyWakeWord();
     return next;

@@ -295,3 +295,5 @@ pre {
 .md .link { color: var(--accent); }
 .settings .rules { display: flex; flex-wrap: wrap; gap: 6px; }
 .settings .rules button { font-size: 12px; padding: 3px 8px; }
+.settings .shortcut { text-align: left; }
+.settings .shortcut.on { outline: 2px solid var(--accent); }

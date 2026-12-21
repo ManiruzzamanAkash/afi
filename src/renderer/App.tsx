@@ -113,6 +113,51 @@ function Setup({ status, onDone }: { status: Status; onDone: () => void }) {
   );
 }
 
+/** Turns a key press into Electron's shortcut format, e.g. "Alt+Space" or "CommandOrControl+Shift+K". */
+function toAccelerator(e: React.KeyboardEvent): string | null {
+  const mods = [e.metaKey && "Command", e.ctrlKey && "Control", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean) as string[];
+  const code = e.code;
+  let key: string | null = null;
+  if (code === "Space") key = "Space";
+  else if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
+  else if (/^Digit\d$/.test(code)) key = code.slice(5);
+  else if (/^F\d{1,2}$/.test(code)) key = code;
+  else if (code === "Enter") key = "Return";
+  if (!key) return null; // only a modifier so far
+  if (!mods.length && !/^F\d/.test(key)) return null; // plain letters would block typing everywhere
+  return [...mods, key].join("+");
+}
+
+/** Shows ⌥ Space style names for an Electron shortcut. */
+function prettyShortcut(accel: string): string {
+  const names: Record<string, string> = { Command: "⌘", CommandOrControl: "⌘", Control: "⌃", Alt: "⌥", Option: "⌥", Shift: "⇧" };
+  return accel.split("+").map((p) => names[p] ?? p).join(" ");
+}
+
+function ShortcutInput({ value, onChange }: { value: string; onChange: (accel: string) => void }) {
+  const [recording, setRecording] = useState(false);
+  return (
+    <button
+      className={`shortcut ${recording ? "on" : ""}`}
+      onClick={() => setRecording(true)}
+      onBlur={() => setRecording(false)}
+      onKeyDown={(e) => {
+        if (!recording) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === "Escape") return setRecording(false);
+        const accel = toAccelerator(e);
+        if (accel) {
+          setRecording(false);
+          if (accel !== value) onChange(accel);
+        }
+      }}
+    >
+      {recording ? "Press the keys you want…" : `${prettyShortcut(value)}   (click to change)`}
+    </button>
+  );
+}
+
 export function App() {
   const [items, setItems] = useState<Item[]>([]);
   const [input, setInput] = useState("");
@@ -253,8 +298,8 @@ export function App() {
             </select>
           </label>
           <label>
-            Hotkey
-            <input defaultValue={settings.hotkey} onBlur={(e) => save({ hotkey: e.target.value })} />
+            Shortcut to open Afi
+            <ShortcutInput value={settings.hotkey} onChange={(hotkey) => save({ hotkey }).catch((e: unknown) => setNotice(String(e instanceof Error ? e.message : e).replace(/^.*Error: /, "")))} />
           </label>
           <label>
             Default folder
