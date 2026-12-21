@@ -175,10 +175,9 @@ async function onWake(a: WakeAction): Promise<void> {
       emit({ type: "voice", state: "heard", text: a.text });
       break;
     case "greet": {
+      // Shown, not spoken: a spoken greeting made you wait before you could talk.
       const name = config.get().userName.trim();
-      await say(name ? `Hey ${name}, how can I help?` : "Hey, how can I help?");
-      emit({ type: "voice", state: "listening" });
-      wake.listenForCommand();
+      emit({ type: "voice", state: "listening", text: name ? `Hey ${name}, I'm listening…` : "I'm listening…" });
       break;
     }
     case "timeout":

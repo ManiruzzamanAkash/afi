@@ -287,7 +287,7 @@ export function App() {
       {voice.state !== "idle" && (
         <div className="listening">
           <span className="pulse" />{" "}
-          {voice.state === "speaking" ? "Speaking… say “stop” or press Esc" : voice.text ? `“${voice.text}”` : "Listening…"}
+          {voice.state === "speaking" ? "Speaking… say “stop” or press Esc" : voice.state === "heard" ? `“${voice.text}”` : voice.text || "Listening…"}
         </div>
       )}
 

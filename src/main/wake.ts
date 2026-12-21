@@ -13,7 +13,7 @@ const COMMAND_TIMEOUT_MS = 8000; // greeted but nothing said: go back to waiting
 
 export type WakeAction =
   | { type: "wake" } // heard "Hey Afi"
-  | { type: "greet" } // nothing followed; say hello and call listenForCommand()
+  | { type: "greet" } // "Hey Afi" and a pause: show that Afi is listening (it keeps listening)
   | { type: "heard"; text: string } // live transcript of the request, for the UI
   | { type: "command"; text: string } // the finished request
   | { type: "timeout" } // greeted, but the user said nothing
@@ -64,6 +64,7 @@ export class WakeMachine {
   state: "wake" | "afterWake" | "command" | "speaking" | "paused" = "paused";
   private text = "";
   private spoken = "";
+  private greeted = false;
   private lastChange = 0;
   private since = 0;
 
@@ -103,6 +104,7 @@ export class WakeMachine {
           return transcript.length > 160 ? [{ type: "helper", cmd: "restart" }] : [];
         }
         this.state = "afterWake";
+        this.greeted = false;
         this.text = rest;
         this.since = now;
         this.lastChange = now;
@@ -137,7 +139,12 @@ export class WakeMachine {
   tick(now: number): WakeAction[] {
     if (this.state === "afterWake") {
       if (this.text && now - this.lastChange >= SILENCE_MS) return this.finish();
-      if (!this.text && now - this.since >= GREET_AFTER_MS) return [...this.pause(), { type: "greet" }];
+      // No spoken greeting: it made people wait. Keep listening, just signal it once.
+      if (!this.text && now - this.since >= COMMAND_TIMEOUT_MS) return [{ type: "timeout" }, ...this.listenForWake()];
+      if (!this.text && !this.greeted && now - this.since >= GREET_AFTER_MS) {
+        this.greeted = true;
+        return [{ type: "greet" }];
+      }
     }
     if (this.state === "command") {
       if (this.text && now - this.lastChange >= SILENCE_MS) return this.finish();
