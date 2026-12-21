@@ -4,7 +4,7 @@ import type { AgentEvent } from "../shared/types";
 import { Agent, AnthropicModel } from "./agent";
 import { ClaudeCodeEngine, claudeCodeStatus } from "./claudeCodeEngine";
 import { ConfigStore } from "./config";
-import { describeRule, isHarmless, ruleFor } from "./permissions";
+import { describeRule, isHarmless, isRisky, ruleFor } from "./permissions";
 import { Credentials } from "./credentials";
 import { AppleSpeech, FirstAvailable, WhisperCpp } from "./stt";
 import { TOOLS, ToolRegistry } from "./tools";
@@ -129,6 +129,7 @@ async function runRequest(text: string, spoken: boolean): Promise<void> {
   await engine().send(text, emit, async (req) => {
     const action = { tool: req.name, input: req.input };
     if (isHarmless(action)) return true;
+    if (config.get().askOnlyRisky && !isRisky(action)) return true;
     const rule = ruleFor(action);
     if (rule && config.get().allowRules.includes(rule)) return true;
     showWindow();

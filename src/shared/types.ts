@@ -13,6 +13,8 @@ export interface Settings {
   speakReplies: boolean;
   /** Skip the confirmation card for risky tools. Off by default. */
   autoApprove: boolean;
+  /** Ask only before risky actions (deleting, sudo, system changes). On by default. */
+  askOnlyRisky: boolean;
   /** Kinds of action the user chose "Always allow" for, e.g. "AppleScript" or "Shell: brew". */
   allowRules: string[];
   /** Working directory for shell and Claude Code when none is given. */

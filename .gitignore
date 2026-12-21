@@ -5,3 +5,4 @@ release/
 build/afi-speech
 Afi-Installer.dmg
 build/afi-listen
+build/signing/

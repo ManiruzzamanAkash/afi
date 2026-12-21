@@ -355,6 +355,10 @@ export function App() {
               </span>
             </label>
           )}
+          <label className="check">
+            <input type="checkbox" checked={settings.askOnlyRisky} onChange={(e) => save({ askOnlyRisky: e.target.checked })} />
+            Only ask before risky actions (deleting files, sudo, system changes)
+          </label>
           <label className="check danger">
             <input type="checkbox" checked={settings.autoApprove} onChange={(e) => save({ autoApprove: e.target.checked })} />
             Run risky actions without asking

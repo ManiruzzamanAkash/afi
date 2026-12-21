@@ -1,3 +1,5 @@
+import os from "node:os";
+import path from "node:path";
 import { classifyShell } from "./tools/shell";
 
 // Decides which actions need an Allow/Deny card. Harmless ones (looking at things,
@@ -22,7 +24,7 @@ const APP_CONTROL = [
 ];
 
 /** Never "always allowed": deleting, privileges, disks, shutdown, downloads piped to a shell. */
-const DANGEROUS = /(^|[\s;&|(])(rm|rmdir|sudo|dd|mkfs|diskutil|shutdown|reboot|halt|kill|killall|pkill|chmod|chown|launchctl|defaults\s+write|git\s+(push|reset|clean|checkout))\b|curl[^|]*\|\s*(ba|z)?sh|>\s*\/(etc|System|usr)/;
+const DANGEROUS = /(^|[\s;&|(`'"])(rm|rmdir|sudo|dd|mkfs|diskutil|shutdown|reboot|halt|kill|killall|pkill|chmod|chown|launchctl|defaults\s+write|git\s+(push|reset|clean|checkout))\b|curl[^|]*\|\s*(ba|z)?sh|>\s*\/(etc|System|usr)/;
 
 export interface PermissionInput {
   tool: string;
@@ -59,6 +61,22 @@ export function ruleFor(p: PermissionInput): string | null {
   }
   if (p.tool === "claude_code") return null;
   return p.tool;
+}
+
+/**
+ * For "only ask before risky actions" mode: deleting, sudo, killing processes,
+ * system settings, pushing code, piping downloads into a shell, and writing
+ * files outside the home folder. Everything else just runs.
+ */
+export function isRisky(p: PermissionInput): boolean {
+  const cmd = command(p);
+  if (cmd) return DANGEROUS.test(cmd);
+  const file = typeof p.input.file_path === "string" ? p.input.file_path : typeof p.input.path === "string" ? p.input.path : "";
+  if (file && ["Write", "Edit", "MultiEdit", "NotebookEdit", "write_file"].includes(p.tool)) {
+    const abs = path.resolve(file.replace(/^~(?=$|\/)/, os.homedir()));
+    return !abs.startsWith(os.homedir() + path.sep) || /\/(Library|\.ssh|\.gnupg)\//.test(abs.slice(os.homedir().length));
+  }
+  return false;
 }
 
 /** Plain-English label for a rule, shown on the button and in Settings. */
