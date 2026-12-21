@@ -1,0 +1,184 @@
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import fs from "node:fs";
+import readline from "node:readline";
+
+// Speech recognizers spell an unfamiliar name many ways; accept the common ones.
+const WAKE = /\b(?:hey|hi|hello|ok|okay|a)\s+(?:afi|affi|affy|afy|aafi|afee|avi|aphi|ofi|offie|afia|alfie|after)\b/;
+const SILENCE_MS = 1400; // a pause this long ends a request
+const GREET_AFTER_MS = 1200; // "Hey Afi" followed by this much quiet: greet and wait
+const COMMAND_TIMEOUT_MS = 8000; // greeted but nothing said: go back to waiting
+
+export type WakeAction =
+  | { type: "wake" } // heard "Hey Afi"
+  | { type: "greet" } // nothing followed; say hello and call listenForCommand()
+  | { type: "heard"; text: string } // live transcript of the request, for the UI
+  | { type: "command"; text: string } // the finished request
+  | { type: "timeout" } // greeted, but the user said nothing
+  | { type: "helper"; cmd: "restart" | "pause" | "resume" };
+
+function normalize(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, " ").replace(/\s+/g, " ").trim();
+}
+
+/** Text after the wake phrase, or null if there is no wake phrase. */
+export function afterWakeWord(text: string): string | null {
+  const t = normalize(text);
+  const m = WAKE.exec(t);
+  return m ? t.slice(m.index + m[0].length).trim() : null;
+}
+
+/**
+ * The wake-word state machine, kept free of timers and processes so it can be
+ * tested with a scripted clock. Feed it transcripts and ticks; act on what it returns.
+ */
+export class WakeMachine {
+  state: "wake" | "afterWake" | "command" | "paused" = "paused";
+  private text = "";
+  private lastChange = 0;
+  private since = 0;
+
+  listenForWake(): WakeAction[] {
+    this.state = "wake";
+    this.text = "";
+    // resume starts a paused helper; restart clears an old transcript if it was running.
+    return [{ type: "helper", cmd: "resume" }, { type: "helper", cmd: "restart" }];
+  }
+
+  listenForCommand(now: number): WakeAction[] {
+    this.state = "command";
+    this.text = "";
+    this.since = now;
+    this.lastChange = now;
+    return [{ type: "helper", cmd: "resume" }, { type: "helper", cmd: "restart" }];
+  }
+
+  pause(): WakeAction[] {
+    this.state = "paused";
+    return [{ type: "helper", cmd: "pause" }];
+  }
+
+  onTranscript(transcript: string, now: number): WakeAction[] {
+    switch (this.state) {
+      case "wake": {
+        const rest = afterWakeWord(transcript);
+        if (rest === null) {
+          // Keep idle transcripts short so a later "Hey Afi" is found quickly.
+          return transcript.length > 160 ? [{ type: "helper", cmd: "restart" }] : [];
+        }
+        this.state = "afterWake";
+        this.text = rest;
+        this.since = now;
+        this.lastChange = now;
+        return [{ type: "wake" }, ...(rest ? [{ type: "heard", text: rest } as const] : [])];
+      }
+      case "afterWake": {
+        const rest = afterWakeWord(transcript) ?? this.text;
+        if (rest !== this.text) {
+          this.text = rest;
+          this.lastChange = now;
+          return [{ type: "heard", text: rest }];
+        }
+        return [];
+      }
+      case "command": {
+        const t = normalize(transcript);
+        if (t !== this.text) {
+          this.text = t;
+          this.lastChange = now;
+          return [{ type: "heard", text: t }];
+        }
+        return [];
+      }
+      default:
+        return [];
+    }
+  }
+
+  tick(now: number): WakeAction[] {
+    if (this.state === "afterWake") {
+      if (this.text && now - this.lastChange >= SILENCE_MS) return this.finish();
+      if (!this.text && now - this.since >= GREET_AFTER_MS) return [...this.pause(), { type: "greet" }];
+    }
+    if (this.state === "command") {
+      if (this.text && now - this.lastChange >= SILENCE_MS) return this.finish();
+      if (!this.text && now - this.since >= COMMAND_TIMEOUT_MS) return [{ type: "timeout" }, ...this.listenForWake()];
+    }
+    return [];
+  }
+
+  private finish(): WakeAction[] {
+    const text = this.text;
+    return [...this.pause(), { type: "command", text }];
+  }
+}
+
+/** Runs the afi-listen helper and drives a WakeMachine with it. */
+export class WakeListener {
+  private child: ChildProcessWithoutNullStreams | null = null;
+  private machine = new WakeMachine();
+  private timer: NodeJS.Timeout | null = null;
+
+  constructor(
+    private helperPath: string | null,
+    private onAction: (a: WakeAction) => void,
+    private onError: (msg: string) => void,
+  ) {}
+
+  available(): boolean {
+    return !!this.helperPath && fs.existsSync(this.helperPath);
+  }
+
+  get running(): boolean {
+    return this.child !== null;
+  }
+
+  start(): void {
+    if (this.child || !this.available()) return;
+    const child = spawn(this.helperPath!, ["en-US"]);
+    this.child = child;
+    readline.createInterface({ input: child.stdout }).on("line", (line) => {
+      let msg: { t: string; text?: string; msg?: string };
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        return;
+      }
+      if (msg.t === "partial" && msg.text) this.apply(this.machine.onTranscript(msg.text, Date.now()));
+      if (msg.t === "error" && msg.msg) this.onError(msg.msg);
+    });
+    child.on("exit", () => {
+      this.child = null;
+      this.stopTimer();
+    });
+    this.apply(this.machine.listenForWake());
+    this.timer = setInterval(() => this.apply(this.machine.tick(Date.now())), 200);
+  }
+
+  stop(): void {
+    this.stopTimer();
+    this.child?.kill();
+    this.child = null;
+  }
+
+  /** After Afi finishes a voice request (and has spoken), wait for "Hey Afi" again. */
+  listenForWake(): void {
+    if (this.child) this.apply(this.machine.listenForWake());
+  }
+
+  /** After the greeting, listen for the request without needing "Hey Afi". */
+  listenForCommand(): void {
+    if (this.child) this.apply(this.machine.listenForCommand(Date.now()));
+  }
+
+  private apply(actions: WakeAction[]): void {
+    for (const a of actions) {
+      if (a.type === "helper") this.child?.stdin.write(`${a.cmd}\n`);
+      else this.onAction(a);
+    }
+  }
+
+  private stopTimer(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+}

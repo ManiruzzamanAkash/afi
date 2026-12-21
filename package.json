@@ -9,8 +9,8 @@
     "build": "npm run build:main && npm run build:renderer",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.renderer.json",
     "start": "npm run build && electron .",
-    "smoke": "npm run build && node scripts/smoke.js && AFI_SMOKE=1 electron .",
-    "build:speech": "mkdir -p build && swiftc -O native/afi-speech.swift -o build/afi-speech",
+    "smoke": "npm run build && node scripts/smoke.js && node scripts/wake-test.js && AFI_SMOKE=1 electron .",
+    "build:speech": "mkdir -p build && swiftc -O native/afi-speech.swift -o build/afi-speech && swiftc -O native/afi-listen.swift -o build/afi-listen",
     "dist": "npm run build && npm run build:speech && electron-builder --mac dmg --arm64",
     "smoke:claude-code": "npm run build:main && node scripts/cc-live.js"
   },
@@ -51,6 +51,10 @@
       {
         "from": "build/afi-speech",
         "to": "afi-speech"
+      },
+      {
+        "from": "build/afi-listen",
+        "to": "afi-listen"
       }
     ],
     "mac": {

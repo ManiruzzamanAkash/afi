@@ -8,6 +8,7 @@ import { Credentials } from "./credentials";
 import { AppleSpeech, FirstAvailable, WhisperCpp } from "./stt";
 import { TOOLS, ToolRegistry } from "./tools";
 import { exec } from "./tools/exec";
+import { WakeListener, type WakeAction } from "./wake";
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
@@ -25,6 +26,15 @@ const stt = new FirstAvailable([
   new WhisperCpp(() => config.get().whisperModel),
 ]);
 const pendingConfirms = new Map<string, (allow: boolean) => void>();
+// "Hey Afi": an always-on, on-device listener bundled in the packaged app.
+const wake = new WakeListener(
+  app.isPackaged ? path.join(process.resourcesPath, "afi-listen") : null,
+  (a) => void onWake(a),
+  (msg) => {
+    emit({ type: "error", message: msg });
+    wake.stop();
+  },
+);
 
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -104,16 +114,60 @@ function resetConversation(): void {
   engines.forEach((e) => e.reset());
 }
 
-function wireIpc(): void {
-  ipcMain.handle("afi:send", async (_e, text: string) => {
-    if (anyBusy()) return;
-    await engine().send(text, emit, (req) => {
-      showWindow();
-      emit({ type: "confirm", ...req });
-      return new Promise<boolean>((resolve) => pendingConfirms.set(req.id, resolve));
-    });
-    if (config.get().speakReplies) void speakLastReply();
+/** Run one request; replies to spoken requests are always spoken back. */
+async function runRequest(text: string, spoken: boolean): Promise<void> {
+  if (anyBusy()) {
+    if (spoken) await say("I'm still working on the last thing.");
+    return;
+  }
+  await engine().send(text, emit, (req) => {
+    showWindow();
+    emit({ type: "confirm", ...req });
+    return new Promise<boolean>((resolve) => pendingConfirms.set(req.id, resolve));
   });
+  if (spoken || config.get().speakReplies) await speakLastReply();
+}
+
+async function onWake(a: WakeAction): Promise<void> {
+  switch (a.type) {
+    case "wake":
+      showWindow();
+      emit({ type: "voice", state: "listening" });
+      void exec("/usr/bin/afplay", ["/System/Library/Sounds/Tink.aiff"]);
+      break;
+    case "heard":
+      emit({ type: "voice", state: "heard", text: a.text });
+      break;
+    case "greet": {
+      const name = config.get().userName.trim();
+      await say(name ? `Hey ${name}, how can I help?` : "Hey, how can I help?");
+      emit({ type: "voice", state: "listening" });
+      wake.listenForCommand();
+      break;
+    }
+    case "timeout":
+      emit({ type: "voice", state: "idle" });
+      break;
+    case "command":
+      emit({ type: "voice", state: "idle" });
+      await runRequest(a.text, true);
+      wake.listenForWake();
+      break;
+  }
+}
+
+function applyWakeWord(): void {
+  const on = config.get().wakeWord && config.get().engine !== "" && wake.available() && !process.env.AFI_SMOKE;
+  if (on && !wake.running) wake.start();
+  if (!on && wake.running) wake.stop();
+}
+
+function say(text: string) {
+  return exec("/usr/bin/say", [text.slice(0, 600)]);
+}
+
+function wireIpc(): void {
+  ipcMain.handle("afi:send", (_e, text: string) => runRequest(text, false));
   ipcMain.handle("afi:confirm", (_e, id: string, allow: boolean) => {
     pendingConfirms.get(id)?.(allow);
     pendingConfirms.delete(id);
@@ -133,11 +187,15 @@ function wireIpc(): void {
     const next = config.update(patch);
     if (next.hotkey !== before) registerHotkey();
     if ("openAtLogin" in patch) applyLoginItem();
+    if ("wakeWord" in patch || "engine" in patch) applyWakeWord();
     return next;
   });
   ipcMain.handle("afi:apikey:save", async (_e, key: string) => {
     const r = await credentials.save(key);
-    if (r.ok) config.update({ engine: "api" });
+    if (r.ok) {
+      config.update({ engine: "api" });
+      applyWakeWord();
+    }
     return r;
   });
   ipcMain.handle("afi:apikey:clear", () => credentials.clear());
@@ -160,7 +218,7 @@ function applyLoginItem(): void {
 }
 
 async function speakLastReply(): Promise<void> {
-  if (lastReply.trim()) await exec("/usr/bin/say", [lastReply.slice(0, 600)]);
+  if (lastReply.trim()) await say(lastReply);
 }
 
 app.whenReady().then(() => {
@@ -182,6 +240,7 @@ app.whenReady().then(() => {
 
   wireIpc();
   applyLoginItem();
+  applyWakeWord();
   const hotkeyOk = registerHotkey();
   app.on("second-instance", showWindow);
 
@@ -215,5 +274,8 @@ app.whenReady().then(() => {
   }
 });
 
-app.on("will-quit", () => globalShortcut.unregisterAll());
+app.on("will-quit", () => {
+  globalShortcut.unregisterAll();
+  wake.stop();
+});
 app.on("window-all-closed", () => undefined); // keep running in the menu bar

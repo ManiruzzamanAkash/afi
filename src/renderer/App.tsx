@@ -122,6 +122,7 @@ export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [notice, setNotice] = useState("");
+  const [voice, setVoice] = useState<{ state: string; text?: string }>({ state: "idle" });
   const recorder = useRef(new Recorder());
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -130,6 +131,10 @@ export function App() {
     const offEvent = window.afi.onEvent((e) => {
       if (e.type === "user") setBusy(true);
       if (e.type === "done") setBusy(false);
+      if (e.type === "voice") {
+        setVoice({ state: e.state, text: e.text });
+        return;
+      }
       setItems((prev) => reduce(prev, e));
     });
     const offShown = window.afi.onShown(() => {
@@ -225,6 +230,11 @@ export function App() {
       </div>
 
       {notice && <div className="banner">{notice}</div>}
+      {voice.state !== "idle" && (
+        <div className="listening">
+          <span className="pulse" /> {voice.text ? `“${voice.text}”` : "Listening…"}
+        </div>
+      )}
 
       {showSettings && settings && (
         <div className="settings">
@@ -245,6 +255,14 @@ export function App() {
           <label className="check">
             <input type="checkbox" checked={settings.speakReplies} onChange={(e) => save({ speakReplies: e.target.checked })} />
             Speak replies
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={settings.wakeWord} onChange={(e) => save({ wakeWord: e.target.checked })} />
+            Listen for “Hey Afi”
+          </label>
+          <label>
+            Your name
+            <input defaultValue={settings.userName} onBlur={(e) => save({ userName: e.target.value })} />
           </label>
           <label className="check">
             <input type="checkbox" checked={settings.openAtLogin} onChange={(e) => save({ openAtLogin: e.target.checked })} />
@@ -274,7 +292,7 @@ export function App() {
       <div className="log">
         {items.length === 0 && (
           <div className="empty">
-            Try “open my afi project in VS Code”, “what's in my Downloads folder?”, or “ask Claude Code to add a README to ~/workspace/afi”.
+            Say “Hey Afi”, or type. Try “open my afi project in VS Code”, “what's in my Downloads folder?”, or “ask Claude Code to add a README to ~/workspace/afi”.
           </div>
         )}
         {items.map((it, i) => {

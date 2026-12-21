@@ -17,6 +17,10 @@ export interface Settings {
   defaultCwd: string;
   /** Optional path to a whisper.cpp ggml model (for voice input). */
   whisperModel: string;
+  /** Listen for "Hey Afi" all the time (packaged app only). */
+  wakeWord: boolean;
+  /** What Afi calls the user, e.g. in "Hey Akash, how can I help?". */
+  userName: string;
   /** Start Afi when the user logs in (packaged app only). */
   openAtLogin: boolean;
 }
@@ -30,6 +34,7 @@ export type AgentEvent =
   | { type: "tool_end"; id: string; ok: boolean; output: string }
   | { type: "confirm"; id: string; name: string; summary: string; detail: string }
   | { type: "error"; message: string }
+  | { type: "voice"; state: "listening" | "heard" | "idle"; text?: string }
   | { type: "done" };
 
 /** The API exposed on window.afi by the preload script. */

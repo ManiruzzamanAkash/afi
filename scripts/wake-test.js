@@ -1,0 +1,43 @@
+// Tests the "Hey Afi" state machine with scripted transcripts and a fake clock.
+const assert = require("node:assert/strict");
+const { WakeMachine, afterWakeWord } = require("../dist/main/wake");
+
+assert.equal(afterWakeWord("Hey Afi"), "");
+assert.equal(afterWakeWord("hey, Affy open Safari"), "open safari");
+assert.equal(afterWakeWord("Okay Avi what's the time"), "what's the time");
+assert.equal(afterWakeWord("I'm working on a fix"), null);
+assert.equal(afterWakeWord("they after all"), null);
+
+const kinds = (acts) => acts.filter((a) => a.type !== "helper").map((a) => a.type + ("text" in a ? `:${a.text}` : ""));
+
+// 1. "Hey Afi" then silence: greet, then the request after the greeting.
+let m = new WakeMachine();
+m.listenForWake();
+assert.deepEqual(kinds(m.onTranscript("so anyway", 0)), []);
+assert.deepEqual(kinds(m.onTranscript("so anyway hey Afi", 100)), ["wake"]);
+assert.deepEqual(kinds(m.tick(800)), []);
+assert.deepEqual(kinds(m.tick(1400)), ["greet"]);
+assert.equal(m.state, "paused");
+m.listenForCommand(3000);
+assert.deepEqual(kinds(m.onTranscript("open", 3500)), ["heard:open"]);
+assert.deepEqual(kinds(m.onTranscript("open Safari", 3900)), ["heard:open safari"]);
+assert.deepEqual(kinds(m.tick(4500)), []);
+assert.deepEqual(kinds(m.tick(5400)), ["command:open safari"]);
+assert.equal(m.state, "paused");
+
+// 2. One breath: "Hey Afi, what's on my calendar" -> command without a greeting.
+m = new WakeMachine();
+m.listenForWake();
+assert.deepEqual(kinds(m.onTranscript("Hey Afi what's", 0)), ["wake", "heard:what's"]);
+assert.deepEqual(kinds(m.onTranscript("Hey Afi what's on my calendar", 600)), ["heard:what's on my calendar"]);
+assert.deepEqual(kinds(m.tick(1500)), []);
+assert.deepEqual(kinds(m.tick(2100)), ["command:what's on my calendar"]);
+
+// 3. Greeted but silent: time out and go back to waiting for "Hey Afi".
+m = new WakeMachine();
+m.listenForCommand(0);
+assert.deepEqual(kinds(m.tick(7000)), []);
+assert.deepEqual(kinds(m.tick(8100)), ["timeout"]);
+assert.equal(m.state, "wake");
+
+console.log("wake word ok");
