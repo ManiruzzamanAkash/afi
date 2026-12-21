@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { AgentEvent, Effort, Settings } from "../shared/types";
+import { Markdown } from "./Markdown";
 import { Recorder } from "./recorder";
 
 type Item =
@@ -317,7 +318,7 @@ export function App() {
             case "user":
               return <div key={i} className="user">{it.text}</div>;
             case "assistant":
-              return <div key={i} className="assistant">{it.text}</div>;
+              return <div key={i} className="assistant"><Markdown text={it.text} /></div>;
             case "error":
               return <div key={i} className="error">{it.text}</div>;
             case "tool":

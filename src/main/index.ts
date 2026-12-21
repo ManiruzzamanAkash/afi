@@ -153,11 +153,22 @@ async function onWake(a: WakeAction): Promise<void> {
       break;
     case "command":
       emit({ type: "voice", state: "idle" });
+      if (DONE_PHRASES.test(a.text)) {
+        await say("Okay.");
+        wake.listenForWake();
+        break;
+      }
       await runRequest(a.text, true);
-      wake.listenForWake();
+      // Conversation mode: keep listening for a follow-up without "Hey Afi".
+      // Silence for a few seconds (or "thanks", "stop") ends it.
+      emit({ type: "voice", state: "listening" });
+      wake.listenForCommand();
       break;
   }
 }
+
+/** Saying one of these ends a voice conversation. */
+const DONE_PHRASES = /^(stop|cancel|never ?mind|no thanks|thanks|thank you|that's all|that is all|that's it|bye|goodbye|nothing|no)\b/;
 
 function applyWakeWord(): void {
   const on = config.get().wakeWord && config.get().engine !== "" && wake.available() && !process.env.AFI_SMOKE;
@@ -242,7 +253,19 @@ function applyLoginItem(): void {
 }
 
 async function speakLastReply(): Promise<void> {
-  if (lastReply.trim()) await say(lastReply);
+  const text = plainText(lastReply);
+  if (text) await say(text);
+}
+
+/** Markdown to something pleasant to hear: no asterisks, backticks or link syntax read aloud. */
+function plainText(md: string): string {
+  return md
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[*_`#>]+/g, "")
+    .replace(/^\s*[-•]\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 app.whenReady().then(() => {
@@ -296,6 +319,9 @@ app.whenReady().then(() => {
         await runRequest(process.env.AFI_SMOKE_SEND, false);
         await new Promise((r) => setTimeout(r, 1000));
         const text = await win!.webContents.executeJavaScript(`document.body.innerText`);
+        if (process.env.AFI_SMOKE_SHOT) {
+          require("node:fs").writeFileSync(process.env.AFI_SMOKE_SHOT, (await win!.webContents.capturePage()).toPNG());
+        }
         console.log(`[afi] smoke: after send, page text:\n${text}\n[afi] console: ${JSON.stringify(errors)}`);
       }
       console.log(`[afi] smoke: overlay mounted, bridge ok, setup screen ${ui.setup ? "shown" : "hidden"}, hotkey ${hotkeyOk ? "ok" : "failed"}`);
