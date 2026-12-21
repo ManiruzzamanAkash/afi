@@ -110,6 +110,7 @@ function registerHotkey(): boolean {
 /** Stop the running task; any pending Allow/Deny card counts as Deny. */
 function stopTask(): void {
   stopSpeaking();
+  voiceAnswer?.("");
   for (const resolve of pendingConfirms.values()) resolve(false);
   pendingConfirms.clear();
   engines.forEach((e) => e.stop());
@@ -142,7 +143,20 @@ async function runRequest(text: string, spoken: boolean): Promise<void> {
       always: rule ? describeRule(rule) : undefined,
     });
     if (rule) pendingRules.set(req.id, rule);
-    return new Promise<boolean>((resolve) => pendingConfirms.set(req.id, resolve));
+    const answer = new Promise<boolean>((resolve) => pendingConfirms.set(req.id, resolve));
+    // Hands-free: ask out loud and take "yes" / "no" as the answer. The card stays clickable.
+    if (spoken && wake.running) {
+      const what = req.summary.replace(/^\$\s*/, "").slice(0, 160);
+      void askByVoice(`I need your OK to ${req.name === "Bash" ? "run " : ""}${what}. Should I go ahead?`).then((yes) => {
+        const resolve = pendingConfirms.get(req.id);
+        if (yes === null || !resolve) return;
+        pendingConfirms.delete(req.id);
+        pendingRules.delete(req.id);
+        emit({ type: "confirm_answered", id: req.id });
+        resolve(yes);
+      });
+    }
+    return answer;
   });
   if (spoken || config.get().speakReplies) await speakLastReply();
 }
@@ -169,9 +183,14 @@ async function onWake(a: WakeAction): Promise<void> {
     }
     case "timeout":
       emit({ type: "voice", state: "idle" });
+      voiceAnswer?.("");
       break;
     case "command":
       emit({ type: "voice", state: "idle" });
+      if (voiceAnswer) {
+        voiceAnswer(a.text);
+        break;
+      }
       if (DONE_PHRASES.test(a.text)) {
         await say("Okay.");
         wake.listenForWake();
@@ -184,6 +203,24 @@ async function onWake(a: WakeAction): Promise<void> {
       wake.listenForCommand();
       break;
   }
+}
+
+let voiceAnswer: ((text: string) => void) | null = null;
+const YES = /\b(yes|yeah|yep|yup|sure|ok|okay|go ahead|do it|allow|please|fine|go)\b/;
+const NO = /\b(no|nope|don't|do not|stop|cancel|deny|wait)\b/;
+
+/** Ask a yes/no question out loud; null if there was no clear answer. */
+async function askByVoice(question: string): Promise<boolean | null> {
+  await say(question);
+  return new Promise((resolve) => {
+    voiceAnswer = (text) => {
+      voiceAnswer = null;
+      wake.pause();
+      resolve(NO.test(text) ? false : YES.test(text) ? true : null);
+    };
+    emit({ type: "voice", state: "listening" });
+    wake.listenForCommand();
+  });
 }
 
 /** Saying one of these ends a voice conversation. */
@@ -252,6 +289,7 @@ function wireIpc(): void {
       if (!rules.includes(rule)) config.update({ allowRules: [...rules, rule] });
     }
     pendingRules.delete(id);
+    voiceAnswer?.(""); // answered by click: stop waiting for a spoken answer
     pendingConfirms.get(id)?.(allow);
     pendingConfirms.delete(id);
   });

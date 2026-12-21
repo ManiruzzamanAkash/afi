@@ -24,7 +24,7 @@ const APP_CONTROL = [
 ];
 
 /** Never "always allowed": deleting, privileges, disks, shutdown, downloads piped to a shell. */
-const DANGEROUS = /(^|[\s;&|(`'"])(rm|rmdir|sudo|dd|mkfs|diskutil|shutdown|reboot|halt|kill|killall|pkill|chmod|chown|launchctl|defaults\s+write|git\s+(push|reset|clean|checkout))\b|curl[^|]*\|\s*(ba|z)?sh|>\s*\/(etc|System|usr)/;
+const DANGEROUS = /(^|[\s;&|(`'"])(rm|rmdir|sudo|dd|mkfs|diskutil|shutdown|reboot|halt|kill|killall|pkill|chmod|chown|launchctl|defaults\s+write|git\s+(push|reset|clean|restore|checkout\s+--|branch\s+-D))\b|curl[^|]*\|\s*(ba|z)?sh|>\s*\/(etc|System|usr)/;
 
 export interface PermissionInput {
   tool: string;

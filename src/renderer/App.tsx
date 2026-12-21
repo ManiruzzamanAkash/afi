@@ -21,6 +21,8 @@ function reduce(items: Item[], e: AgentEvent): Item[] {
     case "text":
       if (last?.kind === "assistant") return [...items.slice(0, -1), { ...last, text: last.text + e.delta }];
       return [...items, { kind: "assistant", text: e.delta }];
+    case "confirm_answered":
+      return items.map((i) => (i.kind === "confirm" && i.id === e.id ? { ...i, answered: true } : i));
     case "confirm":
       return [...items, { kind: "confirm", id: e.id, name: e.name, summary: e.summary, detail: e.detail, always: e.always }];
     case "tool_start":

@@ -38,6 +38,7 @@ export type AgentEvent =
   | { type: "turn_end" }
   | { type: "tool_start"; id: string; name: string; summary: string }
   | { type: "tool_end"; id: string; ok: boolean; output: string }
+  | { type: "confirm_answered"; id: string }
   | { type: "confirm"; id: string; name: string; summary: string; detail: string; always?: string }
   | { type: "error"; message: string }
   | { type: "voice"; state: "listening" | "heard" | "speaking" | "idle"; text?: string }
