@@ -128,7 +128,29 @@ async function runRequest(text: string, spoken: boolean): Promise<void> {
     if (spoken) await say("I'm still working on the last thing.");
     return;
   }
-  await engine().send(text, emit, async (req) => {
+  // Spoken requests get an instant "Got it" so it never feels like Afi didn't hear,
+  // and a short update if the work takes a while.
+  let ack: Promise<void> = Promise.resolve();
+  let still: NodeJS.Timeout | undefined;
+  if (spoken) {
+    ack = say(ACKS[Math.floor(Math.random() * ACKS.length)]).catch(() => undefined);
+    still = setTimeout(() => {
+      if (anyBusy() && !speech) void say("Still working on it.").catch(() => undefined);
+    }, 25_000);
+  }
+  try {
+    await sendToEngine(text, spoken);
+  } finally {
+    clearTimeout(still);
+    await ack;
+  }
+  if (spoken || config.get().speakReplies) await speakLastReply();
+}
+
+const ACKS = ["Got it.", "On it.", "Sure, one moment.", "Okay, working on it.", "Alright."];
+
+function sendToEngine(text: string, spoken: boolean): Promise<void> {
+  return engine().send(text, emit, async (req) => {
     const action = { tool: req.name, input: req.input };
     if (isHarmless(action)) return true;
     if (config.get().askOnlyRisky && !isRisky(action)) return true;
@@ -159,7 +181,6 @@ async function runRequest(text: string, spoken: boolean): Promise<void> {
     }
     return answer;
   });
-  if (spoken || config.get().speakReplies) await speakLastReply();
 }
 
 async function onWake(a: WakeAction): Promise<void> {

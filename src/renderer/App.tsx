@@ -10,6 +10,59 @@ type Item =
   | { kind: "confirm"; id: string; name: string; summary: string; detail: string; always?: string; answered?: boolean }
   | { kind: "error"; text: string };
 
+type Tool = Extract<Item, { kind: "tool" }>;
+type Step = { kind: "note"; text: string } | Tool;
+/** What's drawn: consecutive tool calls (and Claude's notes between them) fold into one "Working" row. */
+type Row = Exclude<Item, { kind: "tool" }> | { kind: "steps"; steps: Step[] };
+
+function toRows(items: Item[]): Row[] {
+  const rows: Row[] = [];
+  items.forEach((it, i) => {
+    const prev = rows[rows.length - 1];
+    const next = items[i + 1];
+    if (it.kind === "tool") {
+      if (prev?.kind === "steps") prev.steps.push(it);
+      else rows.push({ kind: "steps", steps: [it] });
+    } else if (it.kind === "assistant" && next?.kind === "tool") {
+      // "Let me check the repo first…" between steps is detail, not the answer.
+      if (prev?.kind === "steps") prev.steps.push({ kind: "note", text: it.text });
+      else rows.push({ kind: "steps", steps: [{ kind: "note", text: it.text }] });
+    } else {
+      rows.push(it);
+    }
+  });
+  return rows;
+}
+
+function Steps({ steps }: { steps: Step[] }) {
+  const tools = steps.filter((s): s is Tool => s.kind === "tool");
+  const running = tools.some((t) => t.state === "running");
+  const failed = tools.filter((t) => t.state === "failed").length;
+  const current = [...tools].reverse().find((t) => t.state === "running");
+  return (
+    <details className={`steps ${running ? "running" : failed ? "failed" : "ok"}`}>
+      <summary>
+        <span className="dot" />{" "}
+        {running ? `Working… ${current ? `(${current.summary.slice(0, 60)})` : ""}` : `Done · ${tools.length} step${tools.length === 1 ? "" : "s"}${failed ? `, ${failed} failed` : ""}`}
+      </summary>
+      <div className="steps-body">
+        {steps.map((st, j) =>
+          st.kind === "note" ? (
+            <div key={j} className="note"><Markdown text={st.text} /></div>
+          ) : (
+            <details key={j} className={`tool ${st.state}`}>
+              <summary>
+                <span className="dot" /> {st.summary}
+              </summary>
+              {st.output && <pre>{st.output}</pre>}
+            </details>
+          ),
+        )}
+      </div>
+    </details>
+  );
+}
+
 type Status = Awaited<ReturnType<Window["afi"]["status"]>>;
 
 /** Fold one agent event into the transcript. */
@@ -386,23 +439,16 @@ export function App() {
             Say “Hey Afi”, or type. Try “open my afi project in VS Code”, “what's in my Downloads folder?”, or “ask Claude Code to add a README to ~/workspace/afi”.
           </div>
         )}
-        {items.map((it, i) => {
+        {toRows(items).map((it, i) => {
           switch (it.kind) {
+            case "steps":
+              return <Steps key={i} steps={it.steps} />;
             case "user":
               return <div key={i} className="user">{it.text}</div>;
             case "assistant":
               return <div key={i} className="assistant"><Markdown text={it.text} /></div>;
             case "error":
               return <div key={i} className="error">{it.text}</div>;
-            case "tool":
-              return (
-                <details key={i} className={`tool ${it.state}`}>
-                  <summary>
-                    <span className="dot" /> {it.summary}
-                  </summary>
-                  {it.output && <pre>{it.output}</pre>}
-                </details>
-              );
             case "confirm":
               return (
                 <div key={i} className={`confirm ${it.answered ? "answered" : ""}`}>
@@ -427,6 +473,11 @@ export function App() {
               );
           }
         })}
+        {busy && items[items.length - 1]?.kind === "user" && (
+          <div className="steps running">
+            <span className="dot" /> Thinking…
+          </div>
+        )}
         <div ref={bottomRef} />
       </div>
       )}

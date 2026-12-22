@@ -166,15 +166,29 @@ button:disabled {
   color: var(--bad);
 }
 
-.tool {
+.steps-body {
+  margin: 6px 0 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.steps .note {
   font-size: 13px;
   color: var(--muted);
 }
-.tool summary {
+.tool,
+.steps {
+  font-size: 13px;
+  color: var(--muted);
+}
+.tool summary,
+.steps > summary {
   cursor: pointer;
   list-style: none;
 }
-.tool .dot {
+.tool .dot,
+.steps > summary .dot,
+div.steps > .dot {
   display: inline-block;
   width: 7px;
   height: 7px;
@@ -182,13 +196,17 @@ button:disabled {
   background: var(--warn);
   margin-right: 4px;
 }
-.tool.ok .dot {
+.tool.ok .dot,
+.steps.ok > summary .dot {
   background: var(--ok);
 }
-.tool.failed .dot {
+.tool.failed .dot,
+.steps.failed > summary .dot {
   background: var(--bad);
 }
-.tool.running .dot {
+.tool.running .dot,
+.steps.running > summary .dot,
+div.steps.running > .dot {
   animation: pulse 1s infinite;
 }
 
