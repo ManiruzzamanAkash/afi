@@ -113,7 +113,10 @@ export class WakeMachine {
         return [{ type: "wake" }, ...(rest ? [{ type: "heard", text: rest } as const] : [])];
       }
       case "afterWake": {
-        const rest = afterWakeWord(transcript) ?? this.text;
+        // The recognizer often starts a new transcript after "Hey Afi" (it ends an
+        // utterance on a pause). A transcript without the wake word is then the request
+        // itself; ignoring it left Afi stuck saying "I'm listening".
+        const rest = afterWakeWord(transcript) ?? normalize(transcript);
         if (rest !== this.text) {
           this.text = rest;
           this.lastChange = now;
@@ -171,6 +174,7 @@ export class WakeListener {
   private machine = new WakeMachine();
   private timer: NodeJS.Timeout | null = null;
   private spoken: (() => void) | null = null;
+  private logged = 0;
 
   constructor(
     private helperPath: string | null,
@@ -279,6 +283,9 @@ export class WakeListener {
   private log(line: string): void {
     if (!this.logFile) return;
     try {
+      if (++this.logged % 500 === 0 && fs.statSync(this.logFile).size > 5_000_000) {
+        fs.renameSync(this.logFile, `${this.logFile}.old`);
+      }
       fs.appendFileSync(this.logFile, `${new Date().toISOString()} [${this.machine.state}] ${line}\n`);
     } catch {
       /* logging is best effort */

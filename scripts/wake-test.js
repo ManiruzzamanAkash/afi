@@ -34,6 +34,16 @@ assert.deepEqual(kinds(m.tick(4500)), []);
 assert.deepEqual(kinds(m.tick(5400)), ["command:open safari"]);
 assert.equal(m.state, "paused");
 
+// 1a. The recognizer starts a fresh transcript after "Hey Afi": that's the request.
+m = new WakeMachine();
+m.idleMs = 0;
+m.listenForWake();
+assert.deepEqual(kinds(m.onTranscript("Hey Afi", 0)), ["wake"]);
+assert.deepEqual(kinds(m.tick(1300)), ["greet"]);
+assert.deepEqual(kinds(m.onTranscript("What's in", 5000)), ["heard:what's in"]);
+assert.deepEqual(kinds(m.onTranscript("What's in standup today", 5400)), ["heard:what's in standup today"]);
+assert.deepEqual(kinds(m.tick(6900)), ["command:what's in standup today"]);
+
 // 1b. "Hey Afi" and then nothing: back to waiting.
 m = new WakeMachine();
 m.idleMs = 0; // default setting: keep listening until "bye"/Esc
