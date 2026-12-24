@@ -52,23 +52,52 @@ final class Listener {
 
     func start() {
         guard !running else { return }
-        let input = engine.inputNode
-        if !input.isVoiceProcessingEnabled {
-            do {
-                try input.setVoiceProcessingEnabled(true)
-                if #available(macOS 14.0, *) {
-                    // Don't turn down music or calls in other apps while listening.
-                    input.voiceProcessingOtherAudioDuckingConfiguration =
-                        AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
-                }
-            } catch {
-                emit(["t": "recognizer", "msg": "Echo cancellation unavailable: \(error.localizedDescription)"])
-            }
+        guard let format = startEngine() else { return }
+        running = true
+        newTask()
+        emit(["t": "ready", "onDevice": String(recognizer.supportsOnDeviceRecognition), "device": format.description,
+              "echoCancel": String(engine.inputNode.isVoiceProcessingEnabled)])
+        levelTimer?.invalidate()
+        levelTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            emit(["t": "level", "peak": String(format: "%.4f", self.peak)])
+            self.peak = 0
         }
+    }
+
+    /// Voice processing (echo cancellation) is only on while Afi itself is talking.
+    /// Left on, macOS applies it to the whole mic, so people on Zoom or Meet heard
+    /// the user much quieter, and other apps' sound was turned down.
+    private func setVoiceProcessing(_ on: Bool) {
+        let input = engine.inputNode
+        guard input.isVoiceProcessingEnabled != on else { return }
+        let wasRunning = running
+        if wasRunning {
+            player.stop()
+            engine.stop()
+            input.removeTap(onBus: 0)
+        }
+        do {
+            try input.setVoiceProcessingEnabled(on)
+            if on, #available(macOS 14.0, *) {
+                input.voiceProcessingOtherAudioDuckingConfiguration =
+                    AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false, duckingLevel: .min)
+            }
+        } catch {
+            emit(["t": "recognizer", "msg": "Echo cancellation unavailable: \(error.localizedDescription)"])
+        }
+        playerFormat = nil // the output graph changes; reconnect the player on next use
+        if wasRunning { _ = startEngine() }
+        emit(["t": "echo", "on": String(input.isVoiceProcessingEnabled)])
+    }
+
+    /// Install the mic tap and start the engine; returns the input format.
+    private func startEngine() -> AVAudioFormat? {
+        let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0 else {
             emit(["t": "error", "msg": "No microphone found."])
-            return
+            return nil
         }
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
@@ -86,18 +115,9 @@ final class Listener {
             try engine.start()
         } catch {
             emit(["t": "error", "msg": "Couldn't start the microphone: \(error.localizedDescription)"])
-            return
+            return nil
         }
-        running = true
-        newTask()
-        emit(["t": "ready", "onDevice": String(recognizer.supportsOnDeviceRecognition), "device": format.description,
-              "echoCancel": String(input.isVoiceProcessingEnabled)])
-        levelTimer?.invalidate()
-        levelTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
-            emit(["t": "level", "peak": String(format: "%.4f", self.peak)])
-            self.peak = 0
-        }
+        return format
     }
 
     func stop() {
@@ -124,8 +144,9 @@ final class Listener {
     // MARK: speaking
 
     func speak(voice: String, text: String) {
-        hush()
+        hush(keepEchoCancel: true)
         if !running { start() }
+        setVoiceProcessing(true)
         speakGen += 1
         let gen = speakGen
         let utterance = AVSpeechUtterance(string: text)
@@ -162,14 +183,16 @@ final class Listener {
         }
     }
 
-    func hush() {
+    func hush(keepEchoCancel: Bool = false) {
         speakGen += 1
         synth.stopSpeaking(at: .immediate)
         player.stop()
+        if !keepEchoCancel { setVoiceProcessing(false) }
     }
 
     private func finished(_ gen: Int) {
         guard gen == speakGen else { return }
+        setVoiceProcessing(false)
         emit(["t": "spoken"])
     }
 
