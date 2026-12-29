@@ -1,5 +1,8 @@
 // Types shared by the main process and the overlay UI.
 
+export type AccessKind = "microphone" | "accessibility" | "screen" | "automation";
+export type AccessState = "granted" | "denied" | "not-asked";
+
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 /** "claude-code": the user's own Claude Code and its sign-in. "api": an API key. "": not chosen yet. */
@@ -29,6 +32,8 @@ export interface Settings {
   voice: string;
   /** What Afi calls the user, e.g. in "Hey Akash, how can I help?". */
   userName: string;
+  /** The one-time "Access" setup screen (macOS permissions and how much to ask) was finished. */
+  accessSetupDone: boolean;
   /** Start Afi when the user logs in (packaged app only). */
   openAtLogin: boolean;
 }
@@ -55,6 +60,8 @@ export interface AfiBridge {
   transcribe(wav: ArrayBuffer): Promise<{ text?: string; error?: string }>;
   getSettings(): Promise<Settings>;
   saveSettings(s: Partial<Settings>): Promise<Settings>;
+  accessStatus(): Promise<Record<AccessKind, AccessState>>;
+  requestAccess(kind: AccessKind): Promise<Record<AccessKind, AccessState>>;
   status(): Promise<{
     auth: "ok" | "missing";
     engine: EngineKind;

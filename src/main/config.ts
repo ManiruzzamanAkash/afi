@@ -17,6 +17,7 @@ const DEFAULTS: Settings = {
   defaultCwd: path.join(os.homedir(), "workspace"),
   whisperModel: "",
   openAtLogin: true,
+  accessSetupDone: false,
   wakeWord: true,
   voice: "Samantha",
   userName: defaultName(),

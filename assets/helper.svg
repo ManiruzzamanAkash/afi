@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- Afi "Helper": an A with a face. Body amber, face navy, eyes cream. -->
+  <path fill="#FFB52E" d="M14 50a36 36 0 0 1 72 0v34a8 8 0 0 1-16 0v-4a5 5 0 0 0-5-5H35a5 5 0 0 0-5 5v4a8 8 0 0 1-16 0z"/>
+  <rect x="26" y="32" width="48" height="30" rx="15" fill="#1E1A33"/>
+  <rect x="38.5" y="38" width="7" height="17" rx="3.5" fill="#FFF4DC"/>
+  <rect x="54.5" y="38" width="7" height="17" rx="3.5" fill="#FFF4DC"/>
+</svg>

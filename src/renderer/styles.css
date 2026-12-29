@@ -5,7 +5,7 @@
   --line: rgba(255, 255, 255, 0.1);
   --text: #f2f2f5;
   --muted: #a3a3b0;
-  --accent: #b9a4ff;
+  --accent: #ffb52e;
   --ok: #6fdc9a;
   --bad: #ff7a7a;
   --warn: #ffcf70;
@@ -56,7 +56,7 @@ body {
   -webkit-app-region: no-drag;
 }
 .logo {
-  color: var(--accent);
+  display: inline-flex;
   font-size: 18px;
   -webkit-app-region: drag;
 }
@@ -332,41 +332,35 @@ body.orb-body #root {
 }
 .orb {
   -webkit-app-region: no-drag;
-  position: relative;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
   border: none;
   padding: 0;
-  cursor: pointer;
   background: transparent;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
 }
-.orb .core {
-  position: absolute;
-  inset: 6px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #d9c8ff, #8b5cf6 55%, #4c1d95);
-  box-shadow: 0 4px 16px rgba(76, 29, 149, 0.45);
-  transition: transform 0.25s, filter 0.25s;
+.helper {
+  filter: drop-shadow(0 4px 8px rgba(30, 26, 51, 0.35));
+  overflow: visible;
 }
-.orb .ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 3px solid transparent;
+.helper .eyes {
+  transform-box: fill-box;
+  transform-origin: center;
 }
-.idle .core { filter: saturate(0.5) brightness(0.8); animation: breathe 4s ease-in-out infinite; }
-.listening .core { animation: breathe 1.2s ease-in-out infinite; }
-.listening .ring { border-color: rgba(167, 139, 250, 0.7); animation: ripple 1.4s ease-out infinite; }
-.working .ring {
-  border-color: rgba(167, 139, 250, 0.25);
-  border-top-color: #c4b5fd;
-  animation: spin 0.9s linear infinite;
-}
-.speaking .core { animation: talk 0.45s ease-in-out infinite alternate; }
-.speaking .ring { border-color: rgba(196, 181, 253, 0.5); animation: ripple 0.9s ease-out infinite; }
-.asking .core { background: radial-gradient(circle at 35% 30%, #fde68a, #f59e0b 55%, #92400e); animation: breathe 1s ease-in-out infinite; }
-@keyframes breathe { 50% { transform: scale(0.92); } }
-@keyframes talk { from { transform: scale(0.9); } to { transform: scale(1.06); } }
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes ripple { from { transform: scale(0.85); opacity: 1; } to { transform: scale(1.35); opacity: 0; } }
+.ready .helper { animation: breathe 4s ease-in-out infinite; }
+.listening .helper { animation: breathe 1.2s ease-in-out infinite; }
+.working .helper .eyes { animation: glance 1.6s ease-in-out infinite; }
+.speaking .helper { animation: talk 0.4s ease-in-out infinite alternate; }
+.asking .helper .eyes { animation: blink 1.2s ease-in-out infinite; }
+.done .helper { animation: hop 0.5s ease-out 1; }
+@keyframes breathe { 50% { transform: scale(0.94); } }
+@keyframes talk { from { transform: translateY(1px) scale(0.97); } to { transform: translateY(-2px) scale(1.03); } }
+@keyframes glance { 0%, 100% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
+@keyframes blink { 0%, 80%, 100% { transform: scaleY(1); } 90% { transform: scaleY(0.15); } }
+@keyframes hop { 40% { transform: translateY(-5px); } }
+
+.setup h2 { display: flex; align-items: center; gap: 10px; }
+.granted { color: var(--ok); font-weight: 600; white-space: nowrap; }
+.choice.pick { cursor: pointer; justify-content: flex-start; gap: 10px; }
+.choice.pick.on { border-color: var(--accent); }
+.choice.pick input { margin-top: 3px; accent-color: var(--accent); }

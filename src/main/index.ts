@@ -4,6 +4,7 @@ import type { AgentEvent } from "../shared/types";
 import { Agent, AnthropicModel } from "./agent";
 import { ClaudeCodeEngine, claudeCodeStatus } from "./claudeCodeEngine";
 import { ConfigStore } from "./config";
+import { accessStatus, requestAccess, setAutomationKnown } from "./access";
 import { describeRule, isHarmless, isRisky, ruleFor } from "./permissions";
 import { Credentials } from "./credentials";
 import { AppleSpeech, FirstAvailable, WhisperCpp } from "./stt";
@@ -435,6 +436,14 @@ function wireIpc(): void {
     win?.hide();
   });
   ipcMain.handle("afi:voices", englishVoices);
+  ipcMain.handle("afi:access:status", () => accessStatus());
+  ipcMain.handle("afi:access:request", async (_e, kind: Parameters<typeof requestAccess>[0]) => {
+    if (!["microphone", "accessibility", "screen", "automation"].includes(kind)) throw new Error("unknown access");
+    showWindow(); // macOS dialogs can hide the panel
+    const r = await requestAccess(kind);
+    showWindow();
+    return r;
+  });
   ipcMain.handle("afi:toggle-panel", () => (win?.isVisible() ? win.hide() : showWindow()));
   ipcMain.handle("afi:voice:test", (_e, voice: string) => {
     const name = config.get().userName.trim();
@@ -477,8 +486,11 @@ app.whenReady().then(() => {
 
   win = createWindow();
   if (!process.env.AFI_SMOKE) orb = createOrb();
-  tray = new Tray(nativeImage.createEmpty());
-  tray.setTitle("✦ Afi");
+  // First run after this update: open the panel once to ask for Mac permissions up front.
+  if (!process.env.AFI_SMOKE && !config.get().accessSetupDone) win.once("ready-to-show", showWindow);
+  const trayIcon = nativeImage.createFromPath(path.join(__dirname, "../../assets/trayTemplate.png"));
+  trayIcon.setTemplateImage(true);
+  tray = new Tray(trayIcon);
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: "Open Afi", click: showWindow },
@@ -489,6 +501,7 @@ app.whenReady().then(() => {
   );
   tray.on("click", toggleWindow);
 
+  setAutomationKnown(config.get().accessSetupDone);
   wireIpc();
   applyLoginItem();
   applyWakeWord();

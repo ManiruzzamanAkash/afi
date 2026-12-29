@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { AgentEvent, Effort, Settings } from "../shared/types";
+import type { AccessKind, AccessState, AgentEvent, Effort, Settings } from "../shared/types";
+import { Helper } from "./Helper";
 import { Markdown } from "./Markdown";
 import { Recorder } from "./recorder";
 
@@ -97,6 +98,93 @@ function reduce(items: Item[], e: AgentEvent): Item[] {
 const KEYS_URL = "https://platform.claude.com/settings/keys";
 
 /** First-run screen: connect Afi to Claude without a terminal. */
+const ACCESS: { kind: AccessKind; title: string; why: string }[] = [
+  { kind: "microphone", title: "Microphone", why: "to hear “Hey Afi” and what you ask" },
+  { kind: "automation", title: "Control other apps", why: "to open, quit and work in apps like Finder" },
+  { kind: "accessibility", title: "Accessibility", why: "to click and type for you in other apps" },
+  { kind: "screen", title: "Screen recording", why: "to look at your screen when you ask about it" },
+];
+
+const ASK_LEVELS = [
+  { id: "never", title: "Just do it", fine: "Never ask. Afi does everything you ask, including deleting files." },
+  { id: "risky", title: "Ask only before anything hard to undo", fine: "Deleting files, sudo, pushing code, system settings. Everything else just runs.", tag: "recommended" },
+  { id: "changes", title: "Ask before every change", fine: "Afi asks before it edits files or runs commands that change things." },
+] as const;
+
+/**
+ * One-time setup after sign-in: ask macOS for every kind of access now, and choose
+ * how much Afi asks, so it doesn't stop mid-task for permissions.
+ */
+function AccessSetup({ settings, onDone }: { settings: Settings; onDone: (s: Settings) => void }) {
+  const [access, setAccess] = useState<Record<AccessKind, AccessState> | null>(null);
+  const [asking, setAsking] = useState<AccessKind | "all" | null>(null);
+  const level = settings.autoApprove ? "never" : settings.askOnlyRisky ? "risky" : "changes";
+
+  useEffect(() => {
+    window.afi.accessStatus().then(setAccess);
+  }, []);
+
+  const request = async (kind: AccessKind) => {
+    setAsking(kind);
+    setAccess(await window.afi.requestAccess(kind));
+    setAsking(null);
+  };
+  const allowAll = async () => {
+    setAsking("all");
+    for (const a of ACCESS) if (access?.[a.kind] !== "granted") setAccess(await window.afi.requestAccess(a.kind));
+    setAsking(null);
+  };
+  const choose = async (id: (typeof ASK_LEVELS)[number]["id"]) =>
+    onDone(await window.afi.saveSettings({ autoApprove: id === "never", askOnlyRisky: id !== "changes" }));
+
+  return (
+    <div className="setup">
+      <h2><Helper size={30} /> Let Afi help without interrupting</h2>
+      <p>macOS asks once for each kind of access. Allow them now, so Afi doesn't stop in the middle of a task to ask.</p>
+      {ACCESS.map((a) => {
+        const st = access?.[a.kind];
+        return (
+          <div className="choice" key={a.kind}>
+            <div>
+              <b>{a.title}</b>
+              <div className="fine">Afi needs this {a.why}.</div>
+            </div>
+            {st === "granted" ? (
+              <span className="granted">✓ Allowed</span>
+            ) : (
+              <button disabled={!!asking} onClick={() => request(a.kind)}>
+                {asking === a.kind ? "Waiting…" : st === "denied" ? "Open Settings" : "Allow"}
+              </button>
+            )}
+          </div>
+        );
+      })}
+      <div className="row">
+        <button className="primary" disabled={!!asking} onClick={allowAll}>
+          {asking === "all" ? "Asking macOS…" : "Allow all"}
+        </button>
+      </div>
+
+      <p>How much should Afi ask while it works?</p>
+      {ASK_LEVELS.map((l) => (
+        <label className={`choice pick ${level === l.id ? "on" : ""}`} key={l.id}>
+          <input type="radio" name="ask" checked={level === l.id} onChange={() => choose(l.id)} />
+          <div>
+            <b>{l.title}</b> {"tag" in l && <span className="tag">{l.tag}</span>}
+            <div className="fine">{l.fine}</div>
+          </div>
+        </label>
+      ))}
+      <div className="row">
+        <button className="primary" onClick={async () => onDone(await window.afi.saveSettings({ accessSetupDone: true }))}>
+          Done
+        </button>
+        <span className="fine">You can change this later in Settings.</span>
+      </div>
+    </div>
+  );
+}
+
 function Setup({ status, onDone }: { status: Status; onDone: () => void }) {
   const [key, setKey] = useState("");
   const [showKey, setShowKey] = useState(false);
@@ -117,7 +205,7 @@ function Setup({ status, onDone }: { status: Status; onDone: () => void }) {
   const cc = status.claudeCode;
   return (
     <div className="setup">
-      <h2>Welcome to Afi ✦</h2>
+      <h2><Helper size={30} /> Welcome to Afi</h2>
       <p>Afi uses Claude to understand what you ask and do it on your Mac. Choose how it connects to Claude:</p>
 
       <div className="choice">
@@ -310,7 +398,7 @@ export function App() {
   return (
     <div className="shell">
       <div className="bar">
-        <span className="logo">✦</span>
+        <span className="logo"><Helper size={26} /></span>
         <textarea
           ref={inputRef}
           autoFocus
@@ -423,6 +511,7 @@ export function App() {
             <input type="checkbox" checked={settings.askOnlyRisky} onChange={(e) => save({ askOnlyRisky: e.target.checked })} />
             Only ask before risky actions (deleting files, sudo, system changes)
           </label>
+          <button onClick={() => save({ accessSetupDone: false })}>Check Mac permissions…</button>
           <label className="check danger">
             <input type="checkbox" checked={settings.autoApprove} onChange={(e) => save({ autoApprove: e.target.checked })} />
             Run risky actions without asking
@@ -432,6 +521,8 @@ export function App() {
 
       {status?.auth === "missing" ? (
         status && <Setup status={status} onDone={async () => setStatus(await window.afi.status())} />
+      ) : settings && !settings.accessSetupDone ? (
+        <AccessSetup settings={settings} onDone={setSettings} />
       ) : (
       <div className="log">
         {items.length === 0 && (
