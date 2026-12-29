@@ -14,6 +14,7 @@ const bridge: AfiBridge = {
   saveApiKey: (key) => ipcRenderer.invoke("afi:apikey:save", key),
   clearApiKey: () => ipcRenderer.invoke("afi:apikey:clear"),
   openExternal: (url) => ipcRenderer.invoke("afi:open-external", url),
+  togglePanel: () => ipcRenderer.invoke("afi:toggle-panel"),
   voices: () => ipcRenderer.invoke("afi:voices"),
   testVoice: (voice) => ipcRenderer.invoke("afi:voice:test", voice),
   onEvent(cb) {

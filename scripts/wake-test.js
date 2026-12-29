@@ -31,7 +31,8 @@ assert.equal(m.state, "afterWake");
 assert.deepEqual(kinds(m.onTranscript("so anyway hey Afi open", 3500)), ["heard:open"]);
 assert.deepEqual(kinds(m.onTranscript("so anyway hey Afi open Safari", 3900)), ["heard:open safari"]);
 assert.deepEqual(kinds(m.tick(4500)), []);
-assert.deepEqual(kinds(m.tick(5400)), ["command:open safari"]);
+assert.deepEqual(kinds(m.tick(5400)), []);
+assert.deepEqual(kinds(m.tick(5950)), ["command:open safari"]);
 assert.equal(m.state, "paused");
 
 // 1a. The recognizer starts a fresh transcript after "Hey Afi": that's the request.
@@ -42,7 +43,7 @@ assert.deepEqual(kinds(m.onTranscript("Hey Afi", 0)), ["wake"]);
 assert.deepEqual(kinds(m.tick(1300)), ["greet"]);
 assert.deepEqual(kinds(m.onTranscript("What's in", 5000)), ["heard:what's in"]);
 assert.deepEqual(kinds(m.onTranscript("What's in standup today", 5400)), ["heard:what's in standup today"]);
-assert.deepEqual(kinds(m.tick(6900)), ["command:what's in standup today"]);
+assert.deepEqual(kinds(m.tick(7500)), ["command:what's in standup today"]);
 
 // 1b. "Hey Afi" and then nothing: back to waiting.
 m = new WakeMachine();
@@ -64,7 +65,16 @@ m.listenForWake();
 assert.deepEqual(kinds(m.onTranscript("Hey Afi what's", 0)), ["wake", "heard:what's"]);
 assert.deepEqual(kinds(m.onTranscript("Hey Afi what's on my calendar", 600)), ["heard:what's on my calendar"]);
 assert.deepEqual(kinds(m.tick(1500)), []);
-assert.deepEqual(kinds(m.tick(2100)), ["command:what's on my calendar"]);
+assert.deepEqual(kinds(m.tick(2700)), ["command:what's on my calendar"]);
+
+// 2b. A sentence that isn't finished ("...and") gets more time.
+m = new WakeMachine();
+m.listenForCommand(0);
+m.onTranscript("open safari and", 100);
+assert.deepEqual(kinds(m.tick(2500)), []);
+assert.equal(m.hearing, true);
+m.onTranscript("open safari and go to gmail", 3000);
+assert.deepEqual(kinds(m.tick(5100)), ["command:open safari and go to gmail"]);
 
 // 3. Greeted but silent: time out and go back to waiting for "Hey Afi".
 m = new WakeMachine();

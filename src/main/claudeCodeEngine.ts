@@ -134,7 +134,7 @@ const MAC_PROMPT = [
   "`screencapture -x /tmp/afi.jpg` then Read the file to look at the screen,",
   "`code <path>` (or `open -a 'Visual Studio Code' <path>`) for VS Code, `say` to speak.",
   "Never enter passwords or payment details, and never send messages, buy things or delete data unless the user clearly asked for exactly that.",
-  "Replies may be read aloud: finish with one or two short sentences saying what you did or found.",
+  "Your final reply is read aloud. Lead with one short, plain sentence saying what you did or found; put any details after it. Don't narrate your steps.",
 ].join("\n");
 
 function summarize(tool: string, input: Record<string, unknown>): string {

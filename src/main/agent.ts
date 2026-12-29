@@ -44,7 +44,7 @@ function systemPrompt(s: Settings): string {
     "screenshot to see the screen before acting inside an app, applescript for app automation.",
     "Some tools ask the user to approve first. If they deny a call, do not retry it the same way: ask or adapt.",
     "Never enter passwords, payment details or other secrets, and never send messages, buy things or delete data unless the user clearly asked for exactly that.",
-    "Your replies may be read aloud, so keep them to one or two short sentences saying what you did or found.",
+    "Your final reply is read aloud. Lead with one short, plain sentence saying what you did or found; put any details after it.",
   ].join("\n");
 }
 

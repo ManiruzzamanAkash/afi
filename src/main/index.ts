@@ -73,6 +73,44 @@ function createWindow(): BrowserWindow {
   return w;
 }
 
+let orb: BrowserWindow | null = null;
+
+/**
+ * The floating orb: a small always-on-top circle that shows what Afi is doing
+ * (listening, working, speaking) without covering the screen. It never takes
+ * focus; clicking it opens the panel. Drag it anywhere.
+ */
+function createOrb(): BrowserWindow {
+  const size = 76;
+  const { workArea } = screen.getPrimaryDisplay();
+  const o = new BrowserWindow({
+    width: size,
+    height: size,
+    x: workArea.x + workArea.width - size - 24,
+    y: workArea.y + workArea.height - size - 24,
+    show: false,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    focusable: false,
+    hasShadow: false,
+    webPreferences: {
+      preload: path.join(__dirname, "../preload/index.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  o.setAlwaysOnTop(true, "floating");
+  o.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  o.setContentProtection(true);
+  o.loadFile(path.join(__dirname, "../renderer/index.html"), { query: { view: "orb" } });
+  o.once("ready-to-show", () => o.showInactive());
+  return o;
+}
+
 function showWindow(): void {
   if (!win) return;
   const cursor = screen.getCursorScreenPoint();
@@ -96,6 +134,7 @@ function emit(e: AgentEvent): void {
   if (e.type === "user" || e.type === "tool_start") lastReply = "";
   if (e.type === "text") lastReply += e.delta;
   win?.webContents.send("afi:event", e);
+  orb?.webContents.send("afi:event", e);
 }
 
 function registerHotkey(): boolean {
@@ -131,23 +170,16 @@ async function runRequest(text: string, spoken: boolean): Promise<void> {
   // Spoken requests get an instant "Got it" so it never feels like Afi didn't hear,
   // and a short update if the work takes a while.
   let ack: Promise<void> = Promise.resolve();
-  let still: NodeJS.Timeout | undefined;
-  if (spoken) {
-    ack = say(ACKS[Math.floor(Math.random() * ACKS.length)]).catch(() => undefined);
-    still = setTimeout(() => {
-      if (anyBusy() && !speech) void say("Still working on it.").catch(() => undefined);
-    }, 25_000);
-  }
+  if (spoken) ack = say(ACKS[Math.floor(Math.random() * ACKS.length)]).catch(() => undefined);
   try {
     await sendToEngine(text, spoken);
   } finally {
-    clearTimeout(still);
     await ack;
   }
-  if (spoken || config.get().speakReplies) await speakLastReply();
+  if (spoken || config.get().speakReplies) await speakLastReply(text);
 }
 
-const ACKS = ["Got it.", "On it.", "Sure, one moment.", "Okay, working on it.", "Alright."];
+const ACKS = ["Got it.", "On it.", "Okay."];
 
 function sendToEngine(text: string, spoken: boolean): Promise<void> {
   return engine().send(text, emit, async (req) => {
@@ -156,7 +188,7 @@ function sendToEngine(text: string, spoken: boolean): Promise<void> {
     if (config.get().askOnlyRisky && !isRisky(action)) return true;
     const rule = ruleFor(action);
     if (rule && config.get().allowRules.includes(rule)) return true;
-    showWindow();
+    if (!spoken) showWindow();
     emit({
       type: "confirm",
       id: req.id,
@@ -189,7 +221,7 @@ async function onWake(a: WakeAction): Promise<void> {
       stopSpeaking();
       break;
     case "wake":
-      showWindow();
+      // The orb shows that Afi is listening; the panel opens only when asked ("show me").
       emit({ type: "voice", state: "listening" });
       void exec("/usr/bin/afplay", ["/System/Library/Sounds/Tink.aiff"]);
       break;
@@ -212,18 +244,52 @@ async function onWake(a: WakeAction): Promise<void> {
         voiceAnswer(a.text);
         break;
       }
-      if (DONE_PHRASES.test(a.text)) {
-        await say("Okay.");
-        wake.listenForWake();
-        break;
-      }
-      await runRequest(a.text, true);
-      // Conversation mode: keep listening for a follow-up without "Hey Afi".
-      // Silence for a few seconds (or "thanks", "stop") ends it.
-      emit({ type: "voice", state: "listening" });
-      wake.listenForCommand();
+      await onVoiceCommand(a.text);
       break;
   }
+}
+
+const SHOW = /^(?:(?:can you |please )?show(?: me)?(?: it| that| this| the (?:result|answer|details|preview|panel|window))?|preview|open (?:the )?(?:preview|panel|window)|let me see(?: it)?)\b/;
+const HIDE = /^(?:hide(?: it| the (?:preview|panel|window))?|close (?:the )?(?:preview|panel|window))\b/;
+const CANCEL = /^(?:stop|cancel|stop working|cancel that|never ?mind|abort)\b/;
+const queue: string[] = [];
+
+/**
+ * Handle one finished spoken sentence. Afi keeps listening the whole time, even
+ * while it works: "stop" cancels the task, "show me" opens the panel, and anything
+ * else said during a task is queued and runs next.
+ */
+async function onVoiceCommand(text: string): Promise<void> {
+  const listen = () => {
+    emit({ type: "voice", state: "listening" });
+    wake.listenForCommand();
+  };
+  if (SHOW.test(text)) {
+    showWindow();
+    return listen();
+  }
+  if (HIDE.test(text)) {
+    win?.hide();
+    return listen();
+  }
+  if (anyBusy() && CANCEL.test(text)) {
+    queue.length = 0;
+    stopTask();
+    return listen();
+  }
+  if (DONE_PHRASES.test(text)) {
+    wake.listenForWake(); // the task, if any, carries on; the conversation ends
+    emit({ type: "voice", state: "idle" });
+    return;
+  }
+  listen();
+  if (anyBusy()) {
+    queue.push(text);
+    void exec("/usr/bin/afplay", ["/System/Library/Sounds/Pop.aiff"]); // "noted", without talking
+    return;
+  }
+  await runRequest(text, true);
+  while (queue.length && !anyBusy()) await runRequest(queue.shift()!, true);
 }
 
 let voiceAnswer: ((text: string) => void) | null = null;
@@ -236,7 +302,6 @@ async function askByVoice(question: string): Promise<boolean | null> {
   return new Promise((resolve) => {
     voiceAnswer = (text) => {
       voiceAnswer = null;
-      wake.pause();
       resolve(NO.test(text) ? false : YES.test(text) ? true : null);
     };
     emit({ type: "voice", state: "listening" });
@@ -370,6 +435,7 @@ function wireIpc(): void {
     win?.hide();
   });
   ipcMain.handle("afi:voices", englishVoices);
+  ipcMain.handle("afi:toggle-panel", () => (win?.isVisible() ? win.hide() : showWindow()));
   ipcMain.handle("afi:voice:test", (_e, voice: string) => {
     const name = config.get().userName.trim();
     return say(`Hi${name ? ` ${name}` : ""}, this is how I sound.`, voice);
@@ -380,9 +446,18 @@ function applyLoginItem(): void {
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: config.get().openAtLogin });
 }
 
-async function speakLastReply(): Promise<void> {
+/**
+ * Afi talks little: the first sentence of the reply, unless the request asked for
+ * something to be read or explained. The full reply is in the panel ("show me").
+ */
+async function speakLastReply(request = ""): Promise<void> {
   const text = plainText(lastReply);
-  if (text) await say(text);
+  if (!text) return;
+  const wantsAll = /\b(read|tell me|explain|story|details?|describe|summari[sz]e|what does it say|list)\b/i.test(request);
+  const first = text.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? text;
+  // Don't talk over the user: wait until they finish the sentence they're saying.
+  for (let i = 0; i < 25 && wake.hearing; i++) await new Promise((r) => setTimeout(r, 200));
+  await say(wantsAll ? text : first.slice(0, 300));
 }
 
 /** Markdown to something pleasant to hear: no asterisks, backticks or link syntax read aloud. */
@@ -401,6 +476,7 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === "media"));
 
   win = createWindow();
+  if (!process.env.AFI_SMOKE) orb = createOrb();
   tray = new Tray(nativeImage.createEmpty());
   tray.setTitle("✦ Afi");
   tray.setContextMenu(
@@ -441,6 +517,16 @@ app.whenReady().then(() => {
       }
       const sdk = await import("@anthropic-ai/claude-agent-sdk").then(() => "ok", (e) => `FAILED ${e}`);
       console.log(`[afi] smoke: claude-agent-sdk import ${sdk}, claude code ${await claudeCodeStatus()}`);
+      if (process.env.AFI_SMOKE_ORB) {
+        const o = createOrb();
+        await new Promise<void>((r) => o.webContents.once("did-finish-load", () => r()));
+        for (const state of ["listening", "speaking"] as const) {
+          o.webContents.send("afi:event", { type: "voice", state });
+          await new Promise((r) => setTimeout(r, 500));
+          require("node:fs").writeFileSync(`${process.env.AFI_SMOKE_ORB}-${state}.png`, (await o.webContents.capturePage()).toPNG());
+        }
+        console.log("[afi] smoke: orb rendered");
+      }
       if (process.env.AFI_SMOKE_SEND) {
         const errors: string[] = [];
         win!.webContents.on("console-message", (e) => errors.push(`${e.level}: ${e.message}`));

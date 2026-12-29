@@ -7,7 +7,10 @@ const NAME = "afi|afe|aafi|affi|affy|afy|afee|aafee|afie|afia|aphi|avi|ofi|offie
 // "Hey Afi" (recognizers often drop the "hey", so the name alone also counts),
 // plus a few mishearings that are only safe after a greeting word.
 const WAKE = new RegExp(`\\b(?:(?:hey|hi|hello|ok|okay|a)\\s+)?(?:${NAME})\\b|\\b(?:hey|hi)\\s+(?:fi|fe|fee|fey|iffy)\\b`);
-const SILENCE_MS = 1400; // a pause this long ends a request
+const SILENCE_MS = 2000; // a pause this long ends a request
+const TRAILING_MS = 3500; // ...unless the sentence clearly isn't finished ("open the", "and")
+// Words a finished request rarely ends on: wait longer before acting.
+const UNFINISHED = /\b(and|or|but|so|to|the|a|an|of|for|with|in|on|at|from|my|your|is|are|then|also|um|uh|like|that|which|because)$/;
 const GREET_AFTER_MS = 1200; // "Hey Afi" followed by this much quiet: greet and wait
 const DEFAULT_IDLE_MS = 120_000; // silence this long ends a conversation (0 = never)
 
@@ -143,7 +146,7 @@ export class WakeMachine {
 
   tick(now: number): WakeAction[] {
     if (this.state === "afterWake") {
-      if (this.text && now - this.lastChange >= SILENCE_MS) return this.finish();
+      if (this.text && this.quiet(now)) return this.finish();
       // No spoken greeting: it made people wait. Keep listening, just signal it once.
       if (!this.text && this.idle(now)) return [{ type: "timeout" }, ...this.listenForWake()];
       if (!this.text && !this.greeted && now - this.since >= GREET_AFTER_MS) {
@@ -152,10 +155,18 @@ export class WakeMachine {
       }
     }
     if (this.state === "command") {
-      if (this.text && now - this.lastChange >= SILENCE_MS) return this.finish();
+      if (this.text && this.quiet(now)) return this.finish();
       if (!this.text && this.idle(now)) return [{ type: "timeout" }, ...this.listenForWake()];
     }
     return [];
+  }
+
+  get hearing(): boolean {
+    return (this.state === "command" || this.state === "afterWake") && this.text !== "";
+  }
+
+  private quiet(now: number): boolean {
+    return now - this.lastChange >= (UNFINISHED.test(this.text) ? TRAILING_MS : SILENCE_MS);
   }
 
   private idle(now: number): boolean {
@@ -227,6 +238,11 @@ export class WakeListener {
   /** After Afi finishes a voice request (and has spoken), wait for "Hey Afi" again. */
   listenForWake(): void {
     if (this.child) this.apply(this.machine.listenForWake());
+  }
+
+  /** True while the user is mid-sentence in a conversation. */
+  get hearing(): boolean {
+    return this.machine.hearing;
   }
 
   get state(): WakeMachine["state"] {

@@ -18,6 +18,8 @@ Afi now lives in the menu bar as **✦ Afi** and starts when you log in. Press *
 
 **Hands-free:** just say **"Hey Afi"**. Afi pops up, says "Hey Akash, how can I help?" (it uses the name in ⚙ Settings), listens for your request, does it and says the answer out loud. You can also say it in one breath: "Hey Afi, open Safari". Listening runs on-device with Apple's speech recognition; turn it off in ⚙ with **Listen for "Hey Afi"**.
 
+**The orb:** Afi lives in a small floating circle in the corner of your screen. It pulses while listening, spins while working, ripples while speaking and turns amber when it needs your OK. Click it, or say "show me", to open the panel with the full answer and every step; "hide" closes it. Afi keeps listening while it works: say "stop" to cancel, or say your next request and it runs as soon as the current one is done.
+
 **Push to talk:** click 🎙, speak, then click ■. Afi uses the Mac's built-in speech recognition, so there's nothing to install; macOS asks once for Microphone and Speech Recognition access.
 
 **If you copy the installer to another Mac**, macOS may say Afi "can't be opened" because it isn't signed with an Apple developer certificate. Right-click Afi in Applications, choose **Open**, then **Open** again. You only need to do this once.

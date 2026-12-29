@@ -66,6 +66,8 @@ export interface AfiBridge {
   saveApiKey(key: string): Promise<{ ok: boolean; error?: string }>;
   clearApiKey(): Promise<void>;
   openExternal(url: string): Promise<void>;
+  /** From the orb: open or hide the panel. */
+  togglePanel(): Promise<void>;
   voices(): Promise<string[]>;
   testVoice(voice: string): Promise<void>;
   onEvent(cb: (e: AgentEvent) => void): () => void;
