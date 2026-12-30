@@ -79,7 +79,8 @@ export function Orb() {
           drag.current = null;
           if (!d) return;
           window.afi.orbDrag("end", e.screenX, e.screenY);
-          if (!d.moved) window.afi.togglePanel();
+          const moved = d.moved || Math.hypot(e.screenX - d.x, e.screenY - d.y) >= 4;
+          if (!moved) window.afi.togglePanel();
         }}
         onPointerCancel={(e) => {
           if (drag.current) window.afi.orbDrag("end", e.screenX, e.screenY);

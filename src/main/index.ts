@@ -575,6 +575,8 @@ app.whenReady().then(() => {
       {
         // Drag the Helper 300 px left and 200 px up; it moves there and remembers it.
         const saved = config.get().orbPosition;
+        const wasVisible = win!.isVisible();
+        win!.hide();
         config.update({ orbPosition: null });
         orb = createOrb();
         await new Promise<void>((r) => orb!.webContents.once("did-finish-load", () => r()));
@@ -596,7 +598,7 @@ app.whenReady().then(() => {
         orb.webContents.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, x: 38, y: 38 });
         await new Promise((r) => setTimeout(r, 500));
         const clickOpened = win!.isVisible();
-        win!.hide();
+        if (!wasVisible) win!.hide();
         config.update({ orbPosition: saved });
         orb.destroy();
         orb = null;
