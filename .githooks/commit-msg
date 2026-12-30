@@ -1,0 +1,14 @@
+#!/bin/sh
+# Afi commits are authored by ManiruzzamanAkash only, with no AI co-author trailers.
+# Installed with: git config core.hooksPath .githooks
+msg="$1"
+author=$(git var GIT_AUTHOR_IDENT | sed 's/ <.*//')
+if [ "$author" != "ManiruzzamanAkash" ]; then
+  echo "commit-msg: commits in this repo must be authored by ManiruzzamanAkash (got: $author)." >&2
+  echo "  git config user.name ManiruzzamanAkash && git config user.email manirujjamanakash@gmail.com" >&2
+  exit 1
+fi
+# Drop Co-Authored-By lines for Claude / Anthropic, and "Generated with Claude Code" footers.
+tmp="$msg.afi"
+grep -viE '^(co-authored-by:.*(claude|anthropic)|.*generated with \[?claude code)' "$msg" > "$tmp" || true
+mv "$tmp" "$msg"
