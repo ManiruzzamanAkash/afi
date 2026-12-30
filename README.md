@@ -10,6 +10,8 @@ Afi is a voice and text assistant for your Mac. Press **⌥ Space**, say or type
 | --- | --- | --- |
 | ![The floating Helper in the corner of the screen while Afi works](docs/media/orb-working.png) | ![Afi's panel with the full answer and the steps it took](docs/media/panel.png) | ![An Allow / Deny card before Afi runs git push](docs/media/confirm.png) |
 
+Drag the floating Helper anywhere on any screen and it stays there, even after a restart. A plain click still opens the panel. To put it back in the corner, use the menu-bar (or tray) icon's **Move Helper back to the corner**.
+
 On Windows, the first-run setup looks like this:
 
 ![Afi's first-run screen on Windows](docs/media/windows-setup.png)

@@ -18,6 +18,7 @@ const bridge: AfiBridge = {
   clearApiKey: () => ipcRenderer.invoke("afi:apikey:clear"),
   openExternal: (url) => ipcRenderer.invoke("afi:open-external", url),
   togglePanel: () => ipcRenderer.invoke("afi:toggle-panel"),
+  orbDrag: (phase, x, y) => ipcRenderer.send("afi:orb:drag", phase, x, y),
   voices: () => ipcRenderer.invoke("afi:voices"),
   testVoice: (voice) => ipcRenderer.invoke("afi:voice:test", voice),
   onEvent(cb) {

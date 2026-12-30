@@ -13,6 +13,8 @@ export function Orb() {
   const [asking, setAsking] = useState(0);
   const [done, setDone] = useState(false);
   const doneTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Dragging moves the Helper; a press that barely moves is a click.
+  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
 
   useEffect(() => {
     document.body.classList.add("orb-body");
@@ -55,8 +57,38 @@ export function Orb() {
   }[face];
 
   return (
-    <div className={`orb-wrap ${face}`} title={`${label}. Click to show.`}>
-      <button className="orb" aria-label={label} onClick={() => window.afi.togglePanel()}>
+    <div className={`orb-wrap ${face}`} title={`${label}. Click to show, drag to move.`}>
+      <button
+        className="orb"
+        aria-label={label}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = { x: e.screenX, y: e.screenY, moved: false };
+          window.afi.orbDrag("start", e.screenX, e.screenY);
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d) return;
+          if (!d.moved && Math.hypot(e.screenX - d.x, e.screenY - d.y) < 4) return;
+          d.moved = true;
+          window.afi.orbDrag("move", e.screenX, e.screenY);
+        }}
+        onPointerUp={(e) => {
+          const d = drag.current;
+          drag.current = null;
+          if (!d) return;
+          window.afi.orbDrag("end", e.screenX, e.screenY);
+          if (!d.moved) window.afi.togglePanel();
+        }}
+        onPointerCancel={(e) => {
+          if (drag.current) window.afi.orbDrag("end", e.screenX, e.screenY);
+          drag.current = null;
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") window.afi.togglePanel();
+        }}
+      >
         <Helper face={face} size={58} />
       </button>
     </div>

@@ -82,14 +82,51 @@ let orb: BrowserWindow | null = null;
  * (listening, working, speaking) without covering the screen. It never takes
  * focus; clicking it opens the panel. Drag it anywhere.
  */
+const ORB_SIZE = 76;
+
+/** Keep the Helper fully on a screen: the one it is mostly on, or the main one if that screen is gone. */
+function orbPlace(pos: { x: number; y: number } | null): { x: number; y: number } {
+  if (!pos) {
+    const { workArea } = screen.getPrimaryDisplay();
+    return { x: workArea.x + workArea.width - ORB_SIZE - 24, y: workArea.y + workArea.height - ORB_SIZE - 24 };
+  }
+  const { workArea: a } = screen.getDisplayNearestPoint({ x: pos.x + ORB_SIZE / 2, y: pos.y + ORB_SIZE / 2 });
+  return {
+    x: Math.round(Math.min(Math.max(pos.x, a.x), a.x + a.width - ORB_SIZE)),
+    y: Math.round(Math.min(Math.max(pos.y, a.y), a.y + a.height - ORB_SIZE)),
+  };
+}
+
+/** Drag state: where in the Helper the pointer grabbed it. */
+let orbGrab: { dx: number; dy: number } | null = null;
+
+function onOrbDrag(phase: "start" | "move" | "end", cursor: { x: number; y: number }): void {
+  if (!orb) return;
+  if (phase === "start") {
+    const [x, y] = orb.getPosition();
+    orbGrab = { dx: cursor.x - x, dy: cursor.y - y };
+    return;
+  }
+  if (!orbGrab) return;
+  const raw = { x: cursor.x - orbGrab.dx, y: cursor.y - orbGrab.dy };
+  if (phase === "move") {
+    orb.setPosition(Math.round(raw.x), Math.round(raw.y));
+    return;
+  }
+  orbGrab = null;
+  const placed = orbPlace(raw);
+  orb.setPosition(placed.x, placed.y);
+  config.update({ orbPosition: placed });
+}
+
 function createOrb(): BrowserWindow {
-  const size = 76;
-  const { workArea } = screen.getPrimaryDisplay();
+  const size = ORB_SIZE;
+  const { x, y } = orbPlace(config.get().orbPosition);
   const o = new BrowserWindow({
     width: size,
     height: size,
-    x: workArea.x + workArea.width - size - 24,
-    y: workArea.y + workArea.height - size - 24,
+    x,
+    y,
     show: false,
     frame: false,
     transparent: true,
@@ -429,6 +466,9 @@ function wireIpc(): void {
     showWindow();
     return r;
   });
+  ipcMain.on("afi:orb:drag", (_e, phase, x, y) => {
+    if ((phase === "start" || phase === "move" || phase === "end") && Number.isFinite(x) && Number.isFinite(y)) onOrbDrag(phase, { x, y });
+  });
   ipcMain.handle("afi:toggle-panel", () => (win?.isVisible() ? win.hide() : showWindow()));
   ipcMain.handle("afi:voice:test", (_e, voice: string) => {
     const name = config.get().userName.trim();
@@ -472,6 +512,13 @@ app.whenReady().then(() => {
 
   win = createWindow();
   if (!process.env.AFI_SMOKE) orb = createOrb();
+  // Screens added, removed or resized: keep the Helper on one.
+  const replaceOrb = () => {
+    const p = orbPlace(config.get().orbPosition);
+    orb?.setPosition(p.x, p.y);
+  };
+  screen.on("display-removed", replaceOrb);
+  screen.on("display-metrics-changed", replaceOrb);
   // First run: open the panel once to ask for permissions up front.
   if (!process.env.AFI_SMOKE && !config.get().accessSetupDone) win.once("ready-to-show", showWindow);
   // macOS tints a black template icon to fit the menu bar; Windows shows the amber Helper as is.
@@ -482,6 +529,14 @@ app.whenReady().then(() => {
     Menu.buildFromTemplate([
       { label: "Open Afi", click: showWindow },
       { label: "New conversation", click: resetConversation },
+      {
+        label: "Move Helper back to the corner",
+        click: () => {
+          config.update({ orbPosition: null });
+          const p = orbPlace(null);
+          orb?.setPosition(p.x, p.y);
+        },
+      },
       { type: "separator" },
       { label: "Quit Afi", role: "quit" },
     ]),
@@ -517,6 +572,40 @@ app.whenReady().then(() => {
       }
       const sdk = await import("@anthropic-ai/claude-agent-sdk").then(() => "ok", (e) => `FAILED ${e}`);
       console.log(`[afi] smoke: claude-agent-sdk import ${sdk}, claude code ${await claudeCodeStatus()}`);
+      {
+        // Drag the Helper 300 px left and 200 px up; it moves there and remembers it.
+        const saved = config.get().orbPosition;
+        config.update({ orbPosition: null });
+        orb = createOrb();
+        await new Promise<void>((r) => orb!.webContents.once("did-finish-load", () => r()));
+        await new Promise((r) => setTimeout(r, 300));
+        const [x0, y0] = orb.getPosition();
+        const at = (dx: number, dy: number) => ({ x: 38, y: 38, globalX: x0 + 38 + dx, globalY: y0 + 38 + dy });
+        orb.webContents.sendInputEvent({ type: "mouseDown", button: "left", clickCount: 1, ...at(0, 0) });
+        for (let i = 1; i <= 10; i++) {
+          orb.webContents.sendInputEvent({ type: "mouseMove", button: "left", ...at(-30 * i, -20 * i) });
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        orb.webContents.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, ...at(-300, -200) });
+        await new Promise((r) => setTimeout(r, 300));
+        const [x1, y1] = orb.getPosition();
+        const pos = config.get().orbPosition;
+        const panelOpened = win!.isVisible();
+        // A press without moving is still a click: it opens the panel.
+        orb.webContents.sendInputEvent({ type: "mouseDown", button: "left", clickCount: 1, x: 38, y: 38 });
+        orb.webContents.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, x: 38, y: 38 });
+        await new Promise((r) => setTimeout(r, 500));
+        const clickOpened = win!.isVisible();
+        win!.hide();
+        config.update({ orbPosition: saved });
+        orb.destroy();
+        orb = null;
+        if (x1 !== x0 - 300 || y1 !== y0 - 200 || pos?.x !== x1 || pos?.y !== y1 || panelOpened || !clickOpened) {
+          fail(`orb drag: moved ${x0},${y0} -> ${x1},${y1}, saved ${JSON.stringify(pos)}, panel opened by drag ${panelOpened}, by click ${clickOpened}`);
+          return;
+        }
+        console.log("[afi] smoke: orb drags and remembers its place");
+      }
       if (process.env.AFI_SMOKE_ORB) {
         const o = createOrb();
         await new Promise<void>((r) => o.webContents.once("did-finish-load", () => r()));

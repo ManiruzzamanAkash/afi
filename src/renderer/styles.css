@@ -328,10 +328,9 @@ body.orb-body #root {
   height: 76px;
   display: grid;
   place-items: center;
-  -webkit-app-region: drag; /* drag by the edge */
 }
 .orb {
-  -webkit-app-region: no-drag;
+  touch-action: none; /* press and drag moves the Helper (see Orb.tsx) */
   border: none;
   padding: 0;
   background: transparent;

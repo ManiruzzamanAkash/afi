@@ -21,6 +21,7 @@ const DEFAULTS: Settings = {
   wakeWord: true,
   voice: DEFAULT_VOICE,
   userName: firstName(),
+  orbPosition: null,
 };
 
 export class ConfigStore {

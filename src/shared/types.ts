@@ -36,6 +36,8 @@ export interface Settings {
   accessSetupDone: boolean;
   /** Start Afi when the user logs in (packaged app only). */
   openAtLogin: boolean;
+  /** Where the user dragged the floating Helper to (screen coordinates); null = bottom-right corner. */
+  orbPosition: { x: number; y: number } | null;
 }
 
 /** Events the main process sends to the overlay while a task runs. */
@@ -77,6 +79,8 @@ export interface AfiBridge {
   openExternal(url: string): Promise<void>;
   /** From the orb: open or hide the panel. */
   togglePanel(): Promise<void>;
+  /** Dragging the floating Helper: "start" when the pointer goes down, "move" while it moves, "end" when it lifts. */
+  orbDrag(phase: "start" | "move" | "end", screenX: number, screenY: number): void;
   voices(): Promise<string[]>;
   testVoice(voice: string): Promise<void>;
   onEvent(cb: (e: AgentEvent) => void): () => void;
