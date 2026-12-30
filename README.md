@@ -2,6 +2,18 @@
 
 Afi is a voice and text assistant for your Mac. Press **⌥ Space**, say or type what you want, and Claude plans it and does it with tools on this Mac: the shell, VS Code, Claude Code, your browser, apps and the screen. Anything risky (shell commands that change things, AppleScript, writing files, Claude Code) shows an **Allow / Deny** card first.
 
+![Afi demo: say "Hey Afi", it works quietly in the corner, shows details only when asked, and asks before anything risky](docs/media/afi-demo.gif)
+
+[Watch the demo as a video (MP4, 37 s)](docs/media/afi-demo.mp4)
+
+| Works quietly in the corner | Full answer when you ask | Asks before anything risky |
+| --- | --- | --- |
+| ![The floating Helper in the corner of the screen while Afi works](docs/media/orb-working.png) | ![Afi's panel with the full answer and the steps it took](docs/media/panel.png) | ![An Allow / Deny card before Afi runs git push](docs/media/confirm.png) |
+
+On Windows, the first-run setup looks like this:
+
+![Afi's first-run screen on Windows](docs/media/windows-setup.png)
+
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how it is built.
 
 ## Install (no terminal needed)
@@ -96,3 +108,7 @@ npm run dist:win
 ```
 
 The voice helper (`native/win/AfiListen`) can also be cross-built on a Mac with `npm run build:helper:win`.
+
+## Demo video
+
+The demo GIF, video and screenshots in `docs/media/` are recorded from Afi's real interface, driven by a scripted conversation (no Claude calls): `npm run demo` (needs `ffmpeg`).

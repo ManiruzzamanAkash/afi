@@ -1,0 +1,53 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+  html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
+  body { background: radial-gradient(1200px 700px at 20% 10%, #3b2f6b 0%, transparent 60%), radial-gradient(900px 600px at 90% 90%, #a8641a 0%, transparent 55%), linear-gradient(135deg, #1d1a33, #2a1f3d 55%, #3a2a1c); }
+  .menubar { position: absolute; top: 0; left: 0; right: 0; height: 28px; background: rgba(20,18,30,.55); backdrop-filter: blur(12px); color: #eee; display: flex; align-items: center; padding: 0 16px; gap: 18px; font-size: 13px; }
+  .menubar b { font-weight: 700; }
+  .menubar .right { margin-left: auto; display: flex; gap: 14px; align-items: center; }
+  .menubar img { width: 16px; height: 16px; filter: invert(1); }
+  .editor { position: absolute; left: 70px; top: 80px; width: 760px; height: 560px; border-radius: 12px; background: rgba(28,27,38,.92); box-shadow: 0 20px 60px rgba(0,0,0,.45); overflow: hidden; color: #b9b8c9; font: 13px/1.7 ui-monospace, Menlo, monospace; }
+  .editor .bar { height: 34px; background: rgba(255,255,255,.05); display: flex; align-items: center; gap: 8px; padding: 0 14px; }
+  .editor .dot { width: 12px; height: 12px; border-radius: 50%; }
+  .editor pre { margin: 0; padding: 18px 22px; white-space: pre; }
+  .k { color: #ffb52e; } .s { color: #9fd8a5; } .c { color: #6f6d85; }
+  #panel { position: absolute; left: 300px; top: 120px; width: 680px; height: 520px; transition: none; }
+  #orb { position: absolute; right: 22px; bottom: 22px; width: 76px; height: 76px; }
+  #caption { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); max-width: 900px; padding: 12px 22px; border-radius: 14px; background: rgba(15,13,25,.78); color: #fff; font-size: 20px; font-weight: 500; text-align: center; box-shadow: 0 8px 30px rgba(0,0,0,.35); white-space: nowrap; }
+  #caption .who { color: #ffb52e; font-weight: 700; margin-right: 6px; }
+  #caption.empty { display: none; }
+</style></head>
+<body>
+  <div class="menubar"><b></b><span>File</span><span>Edit</span><span>View</span><span>Go</span><div class="right"><img id="tray"><span>Tue 9:41 AM</span></div></div>
+  <div class="editor"><div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span></div>
+<pre><span class="c">// src/main/wake.ts</span>
+<span class="k">const</span> SILENCE_MS = 2000; <span class="c">// a pause this long ends a request</span>
+<span class="k">const</span> TRAILING_MS = 3500;
+
+<span class="k">export class</span> WakeMachine {
+  state: <span class="s">"wake"</span> | <span class="s">"afterWake"</span> | <span class="s">"command"</span> = <span class="s">"wake"</span>;
+
+  onTranscript(text: <span class="k">string</span>, now: <span class="k">number</span>) {
+    <span class="k">if</span> (<span class="k">this</span>.state === <span class="s">"wake"</span> &amp;&amp; WAKE.test(text)) {
+      <span class="k">return</span> [{ type: <span class="s">"wake"</span> }];
+    }
+    ...
+  }
+}</pre></div>
+  <img id="panel"><img id="orb">
+  <div id="caption" class="empty"></div>
+<script>
+  window.setFrame = (f) => new Promise((resolve) => {
+    const cap = document.getElementById("caption");
+    cap.className = f.caption ? "" : "empty";
+    cap.innerHTML = f.caption ? (f.who ? `<span class="who">${f.who}</span>` : "") + f.caption : "";
+    const panel = document.getElementById("panel"), orb = document.getElementById("orb");
+    panel.style.opacity = f.panelAlpha; panel.style.transform = `translateY(${(1 - f.panelAlpha) * 12}px)`;
+    let pending = 0; const done = () => { if (--pending <= 0) requestAnimationFrame(() => requestAnimationFrame(resolve)); };
+    for (const [el, src] of [[panel, f.panel], [orb, f.orb]]) {
+      if (src && el.dataset.src !== src) { pending++; el.onload = done; el.dataset.src = src; el.src = src; }
+    }
+    if (!pending) requestAnimationFrame(() => requestAnimationFrame(resolve));
+  });
+</script>
+</body></html>

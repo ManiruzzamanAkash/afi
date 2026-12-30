@@ -14,7 +14,8 @@
     "dist": "npm run build && npm run build:speech && electron-builder --mac dmg --arm64",
     "smoke:claude-code": "npm run build:main && node scripts/cc-live.js",
     "build:helper:win": "dotnet publish native/win/AfiListen/AfiListen.csproj -c Release -o build/win",
-    "dist:win": "npm run build && npm run build:helper:win && electron-builder --win nsis --x64"
+    "dist:win": "npm run build && npm run build:helper:win && electron-builder --win nsis --x64",
+    "demo": "npm run build && electron scripts/demo/record.js"
   },
   "keywords": [],
   "author": "Afi",
