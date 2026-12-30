@@ -1,7 +1,7 @@
 {
   "name": "afi",
   "version": "1.0.0",
-  "description": "Afi: a voice and text assistant that operates your Mac with Claude",
+  "description": "Afi: a voice and text assistant that operates your Mac or Windows PC with Claude",
   "main": "dist/main/index.js",
   "scripts": {
     "build:main": "tsc -p tsconfig.json",
@@ -12,7 +12,9 @@
     "smoke": "npm run build && node scripts/smoke.js && node scripts/wake-test.js && node scripts/permissions-test.js && AFI_SMOKE=1 electron .",
     "build:speech": "mkdir -p build && swiftc -O native/afi-speech.swift -o build/afi-speech && swiftc -O native/afi-listen.swift -o build/afi-listen",
     "dist": "npm run build && npm run build:speech && electron-builder --mac dmg --arm64",
-    "smoke:claude-code": "npm run build:main && node scripts/cc-live.js"
+    "smoke:claude-code": "npm run build:main && node scripts/cc-live.js",
+    "build:helper:win": "dotnet publish native/win/AfiListen/AfiListen.csproj -c Release -o build/win",
+    "dist:win": "npm run build && npm run build:helper:win && electron-builder --win nsis --x64"
   },
   "keywords": [],
   "author": "Afi",
@@ -48,16 +50,6 @@
       "package.json",
       "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
     ],
-    "extraResources": [
-      {
-        "from": "build/afi-speech",
-        "to": "afi-speech"
-      },
-      {
-        "from": "build/afi-listen",
-        "to": "afi-listen"
-      }
-    ],
     "mac": {
       "category": "public.app-category.productivity",
       "icon": "build/icon.png",
@@ -76,7 +68,17 @@
         "NSMicrophoneUsageDescription": "Afi listens when you click the microphone so you can talk to it.",
         "NSSpeechRecognitionUsageDescription": "Afi turns what you say into text so it can act on it.",
         "NSAppleEventsUsageDescription": "Afi controls other apps (like Terminal, Safari or Chrome) when you ask it to."
-      }
+      },
+      "extraResources": [
+        {
+          "from": "build/afi-speech",
+          "to": "afi-speech"
+        },
+        {
+          "from": "build/afi-listen",
+          "to": "afi-listen"
+        }
+      ]
     },
     "dmg": {
       "title": "Install Afi",
@@ -97,6 +99,33 @@
         "height": 380
       }
     },
-    "afterSign": "scripts/after-sign.js"
+    "afterSign": "scripts/after-sign.js",
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "extraResources": [
+        {
+          "from": "build/win/afi-listen.exe",
+          "to": "afi-listen.exe"
+        }
+      ],
+      "artifactName": "Afi-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Afi",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

@@ -1,0 +1,76 @@
+name: Windows build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Unit tests
+        run: |
+          node scripts/smoke.js
+          node scripts/wake-test.js
+          node scripts/permissions-test.js
+
+      - name: Build the voice helper
+        run: npm run build:helper:win
+
+      - name: Windows checks (PowerShell, voices, screenshot, apps, voice helper)
+        run: node scripts/win-check.js
+
+      - name: App smoke test (development build)
+        shell: pwsh
+        env:
+          AFI_SMOKE: "1"
+          AFI_USER_DATA: ${{ runner.temp }}\afi-dev
+          AFI_SMOKE_SHOT: ${{ runner.temp }}\panel.png
+        run: npx electron . ; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build the installer
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: App smoke test (installed layout)
+        shell: pwsh
+        env:
+          AFI_SMOKE: "1"
+          AFI_USER_DATA: ${{ runner.temp }}\afi-packaged
+        run: |
+          $p = Start-Process -FilePath "release\win-unpacked\Afi.exe" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Afi-Setup-Windows
+          path: release/Afi-Setup-*.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}\*.png
+          if-no-files-found: ignore

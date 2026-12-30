@@ -1,4 +1,6 @@
+import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import type { AgentEvent, Settings } from "../shared/types";
 import type { ConfirmFn } from "./agent";
 import { childEnv, which } from "./bin";
@@ -10,7 +12,7 @@ import type { CanUseTool, Options, SDKMessage } from "@anthropic-ai/claude-agent
 /**
  * Runs Afi's requests through the user's own Claude Code installation, so they
  * use whatever Claude Code is signed in with (for example a claude.ai
- * subscription). For personal use on the user's own Mac. Claude Code's built-in
+ * subscription). For personal use on the user's own computer. Claude Code's built-in
  * tools (Bash, Read, Edit, ...) do the work; anything that needs permission
  * comes back through `confirm`, which shows Afi's Allow / Deny card.
  */
@@ -68,7 +70,7 @@ export class ClaudeCodeEngine {
     };
 
     const options: Options = {
-      pathToClaudeCodeExecutable: claude,
+      ...claudeExecutable(claude),
       cwd: settings.defaultCwd,
       resume: this.sessionId,
       abortController: abort,
@@ -77,7 +79,7 @@ export class ClaudeCodeEngine {
       includePartialMessages: true,
       effort: settings.effort,
       env: childEnv() as Record<string, string>,
-      systemPrompt: { type: "preset", preset: "claude_code", append: MAC_PROMPT },
+      systemPrompt: { type: "preset", preset: "claude_code", append: process.platform === "win32" ? WINDOWS_PROMPT : MAC_PROMPT },
     };
 
     const toolNames = new Map<string, string>();
@@ -113,6 +115,19 @@ export class ClaudeCodeEngine {
   }
 }
 
+/**
+ * How the SDK should start Claude Code. The native installer gives claude.exe, which
+ * runs directly. An npm install on Windows gives claude.cmd, which Node can't spawn,
+ * so run its cli.js with node instead.
+ */
+function claudeExecutable(claude: string): Pick<Options, "pathToClaudeCodeExecutable" | "executable"> {
+  if (process.platform === "win32" && /\.cmd$/i.test(claude)) {
+    const cli = path.join(path.dirname(claude), "node_modules", "@anthropic-ai", "claude-code", "cli.js");
+    if (fs.existsSync(cli)) return { pathToClaudeCodeExecutable: cli, executable: "node" };
+  }
+  return { pathToClaudeCodeExecutable: claude };
+}
+
 /** Whether Claude Code is installed and signed in, for the setup screen. */
 export async function claudeCodeStatus(): Promise<"ready" | "not-installed" | "not-signed-in"> {
   const claude = which("claude");
@@ -133,6 +148,19 @@ const MAC_PROMPT = [
   "`osascript` for app automation (Safari/Chrome tabs, Music, Finder, System Events),",
   "`screencapture -x /tmp/afi.jpg` then Read the file to look at the screen,",
   "`code <path>` (or `open -a 'Visual Studio Code' <path>`) for VS Code, `say` to speak.",
+  "Never enter passwords or payment details, and never send messages, buy things or delete data unless the user clearly asked for exactly that.",
+  "Your final reply is read aloud. Lead with one short, plain sentence saying what you did or found; put any details after it. Don't narrate your steps.",
+].join("\n");
+
+const WINDOWS_PROMPT = [
+  "You are running inside Afi, a voice and text assistant that operates the user's Windows PC for them.",
+  `The user's home is ${os.homedir()}. Requests may be about anything on the PC, not only code.`,
+  "Act rather than explain. Use PowerShell for Windows tasks (run it as `powershell -NoProfile -Command \"...\"` if your shell is bash):",
+  "`Start-Process <app or url>` to launch apps and web pages (for Start-menu apps, `Get-StartApps <name>` then `Start-Process shell:AppsFolder\\<AppID>`),",
+  "`Stop-Process -Name <process>` to close an app, `Set-Clipboard`/`Get-Clipboard` for the clipboard,",
+  "COM objects (Excel.Application, Outlook.Application, Shell.Application) and UI Automation for app automation,",
+  "a System.Drawing screen capture saved to %TEMP% then Read the file to look at the screen,",
+  "`code <path>` for VS Code, System.Speech to speak.",
   "Never enter passwords or payment details, and never send messages, buy things or delete data unless the user clearly asked for exactly that.",
   "Your final reply is read aloud. Lead with one short, plain sentence saying what you did or found; put any details after it. Don't narrate your steps.",
 ].join("\n");

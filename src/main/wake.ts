@@ -204,7 +204,7 @@ export class WakeListener {
 
   start(): void {
     if (this.child || !this.available()) return;
-    const child = spawn(this.helperPath!, ["en-US"]);
+    const child = spawn(this.helperPath!, ["en-US"], { windowsHide: true });
     this.child = child;
     readline.createInterface({ input: child.stdout }).on("line", (line) => {
       this.log(line);

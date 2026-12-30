@@ -76,3 +76,23 @@ Write a file in `src/main/tools/` with `defineTool({ name, description, schema, 
 ## Settings
 
 Click ⚙ in Afi. Stored in `~/Library/Application Support/Afi/settings.json`: model (default `claude-opus-5-5`), effort (default `medium`; raise it for harder tasks), hotkey, default folder, speak replies, open at login, change API key, and "run risky actions without asking" (off by default; leave it off).
+
+
+## Windows
+
+Afi also runs on Windows 10 (1809 or later) and Windows 11.
+
+- **Install:** download `Afi-Setup-<version>.exe` (from the GitHub Actions "Windows build" run, artifact *Afi-Setup-Windows*) and run it. It installs for your user only and needs no admin rights. Windows SmartScreen may warn because the installer isn't code-signed: choose *More info*, then *Run anyway*.
+- **Claude:** install [Claude Code](https://claude.com/claude-code) and sign in once, or paste an API key in setup.
+- **Shortcut:** Ctrl+Alt+Space opens Afi (change it in Settings). The Helper sits in the corner of the screen and in the system tray.
+- **Voice:** "Hey Afi" uses Windows' speech recognizer. Turn on *Settings > Privacy & security > Speech > Online speech recognition* for good accuracy; without it Afi falls back to the offline recognizer. Microphone access for desktop apps must be on too. Afi's setup screen opens both pages for you.
+- **What Afi uses:** PowerShell for commands and app control, the Start menu to open apps, and System.Speech voices (add more under *Settings > Time & language > Speech*).
+
+Build it yourself on Windows (Node 22 and the .NET 8 SDK):
+
+```
+npm ci
+npm run dist:win
+```
+
+The voice helper (`native/win/AfiListen`) can also be cross-built on a Mac with `npm run build:helper:win`.

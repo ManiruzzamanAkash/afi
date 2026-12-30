@@ -3,31 +3,38 @@ import { z } from "zod";
 import type { Tool } from "./types";
 import { shellTool } from "./shell";
 import { readFileTool, writeFileTool } from "./files";
-import {
-  appleScriptTool,
-  browserTabTool,
-  claudeCodeTool,
-  openAppTool,
-  openUrlTool,
-  screenshotTool,
-  speakTool,
-  vscodeTool,
-} from "./mac";
+import * as mac from "./mac";
+import * as win from "./windows";
 
 /** Add a tool here and it is available to Claude. Order is fixed for prompt caching. */
-export const TOOLS: Tool[] = [
-  shellTool,
-  openAppTool,
-  openUrlTool,
-  browserTabTool,
-  vscodeTool,
-  claudeCodeTool,
-  screenshotTool,
-  appleScriptTool,
-  readFileTool,
-  writeFileTool,
-  speakTool,
-] as Tool[];
+export const TOOLS: Tool[] = (
+  process.platform === "win32"
+    ? [
+        shellTool,
+        win.openAppTool,
+        win.openUrlTool,
+        win.vscodeTool,
+        win.claudeCodeTool,
+        win.screenshotTool,
+        win.powershellTool,
+        readFileTool,
+        writeFileTool,
+        win.speakTool,
+      ]
+    : [
+        shellTool,
+        mac.openAppTool,
+        mac.openUrlTool,
+        mac.browserTabTool,
+        mac.vscodeTool,
+        mac.claudeCodeTool,
+        mac.screenshotTool,
+        mac.appleScriptTool,
+        readFileTool,
+        writeFileTool,
+        mac.speakTool,
+      ]
+) as Tool[];
 
 export class ToolRegistry {
   private byName = new Map<string, Tool>();

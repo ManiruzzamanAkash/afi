@@ -6,3 +6,6 @@ build/afi-speech
 Afi-Installer.dmg
 build/afi-listen
 build/signing/
+build/win/
+native/win/AfiListen/bin/
+native/win/AfiListen/obj/

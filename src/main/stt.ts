@@ -17,7 +17,9 @@ const MODEL_DIRS = [
 ];
 
 const INSTALL_HINT =
-  "Voice input isn't available in this build. Use macOS Dictation in the text box instead (press Fn twice).";
+  process.platform === "win32"
+    ? "Voice input isn't available in this build. Use Windows voice typing in the text box instead (press Win+H)."
+    : "Voice input isn't available in this build. Use macOS Dictation in the text box instead (press Fn twice).";
 
 /** Local whisper.cpp (`whisper-cli`). Audio never leaves the Mac. */
 export class WhisperCpp implements SpeechToText {
@@ -76,7 +78,8 @@ export class AppleSpeech implements SpeechToText {
     const file = path.join(os.tmpdir(), `afi-voice-${Date.now()}.wav`);
     fs.writeFileSync(file, wav);
     try {
-      const r = await exec(this.helperPath, [file], { timeoutMs: 70_000 });
+      // The Windows helper transcribes recordings with --file; the Mac one takes the path alone.
+      const r = await exec(this.helperPath, process.platform === "win32" ? ["--file", file] : [file], { timeoutMs: 70_000 });
       if (r.code !== 0) throw new Error(r.stderr.trim() || "Speech recognition failed");
       return r.stdout.trim();
     } finally {

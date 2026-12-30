@@ -21,10 +21,29 @@ const APP_CONTROL = [
   /^osascript\s+-e\s+(['"])tell application "[^"]+" to (quit|activate|hide)\1$/,
   /^osascript\s+-e\s+(['"])quit app "[^"]+"\1$/,
   /^say\s/,
+  // Windows: start an app, file or URL; close an app by name.
+  /^(Start-Process|start)\s+("[^"]+"|'[^']+'|[\w.\-:\\/]+)$/i,
+  /^Stop-Process\s+-Name\s+("[^"]+"|'[^']+'|[\w.\-]+)$/i,
+  /^code(\.cmd)?\s+("[^"]+"|'[^']+'|[\w.\-:\\/~]+)$/i,
 ];
 
 /** Never "always allowed": deleting, privileges, disks, shutdown, downloads piped to a shell. */
 const DANGEROUS = /(^|[\s;&|(`'"])(rm|rmdir|sudo|dd|mkfs|diskutil|shutdown|reboot|halt|kill|killall|pkill|chmod|chown|launchctl|defaults\s+write|git\s+(push|reset|clean|restore|checkout\s+--|branch\s+-D))\b|curl[^|]*\|\s*(ba|z)?sh|>\s*\/(etc|System|usr)/;
+
+/** The same for PowerShell and cmd on Windows (case-insensitive, as they are). */
+const WIN_DANGEROUS = new RegExp(
+  [
+    String.raw`(^|[\s;&|(\`'"])(del|erase|rd|rmdir|rm|ri|Remove-Item|Remove-ItemProperty|Clear-Content|Clear-RecycleBin|Stop-Process|taskkill|Stop-Service|Format-Volume|Clear-Disk|diskpart|bcdedit|reg\s+(add|delete|import)|Set-ItemProperty|New-ItemProperty|Set-ExecutionPolicy|Restart-Computer|Stop-Computer|shutdown|schtasks|netsh|cipher|takeown|icacls|git\s+(push|reset|clean|restore|checkout\s+--|branch\s+-D))\b`,
+    String.raw`-Verb\s+RunAs`,
+    String.raw`(iwr|irm|Invoke-WebRequest|Invoke-RestMethod|curl|wget)[^|]*\|\s*(iex|Invoke-Expression)`,
+    String.raw`>\s*["']?C:\\(Windows|Program Files)`,
+  ].join("|"),
+  "i",
+);
+
+function dangerous(cmd: string): boolean {
+  return DANGEROUS.test(cmd) || (process.platform === "win32" && WIN_DANGEROUS.test(cmd));
+}
 
 export interface PermissionInput {
   tool: string;
@@ -34,6 +53,7 @@ export interface PermissionInput {
 function command(p: PermissionInput): string {
   if (p.tool === "Bash" || p.tool === "run_shell") return String(p.input.command ?? "").trim();
   if (p.tool === "applescript") return `osascript -e '${String(p.input.script ?? "").trim()}'`;
+  if (p.tool === "powershell_script" || p.tool === "PowerShell") return String(p.input.script ?? p.input.command ?? "").trim();
   return "";
 }
 
@@ -43,7 +63,7 @@ export function isHarmless(p: PermissionInput): boolean {
   if (p.tool === "read_file") return true;
   const cmd = command(p);
   if (!cmd) return false;
-  if (p.tool !== "applescript" && classifyShell(cmd) === "safe") return true;
+  if (p.tool !== "applescript" && p.tool !== "powershell_script" && classifyShell(cmd) === "safe") return true;
   return APP_CONTROL.some((re) => re.test(cmd));
 }
 
@@ -55,8 +75,9 @@ export function isHarmless(p: PermissionInput): boolean {
 export function ruleFor(p: PermissionInput): string | null {
   const cmd = command(p);
   if (cmd) {
-    if (DANGEROUS.test(cmd) || /[;&|`$]|\$\(/.test(cmd)) return null;
+    if (dangerous(cmd) || /[;&|`$]|\$\(/.test(cmd)) return null;
     if (p.tool === "applescript" || cmd.startsWith("osascript")) return "AppleScript";
+    if (p.tool === "powershell_script") return "PowerShell script";
     return `Shell: ${cmd.split(/\s+/)[0]}`;
   }
   if (p.tool === "claude_code") return null;
@@ -70,10 +91,14 @@ export function ruleFor(p: PermissionInput): string | null {
  */
 export function isRisky(p: PermissionInput): boolean {
   const cmd = command(p);
-  if (cmd) return DANGEROUS.test(cmd);
+  if (cmd) return dangerous(cmd);
   const file = typeof p.input.file_path === "string" ? p.input.file_path : typeof p.input.path === "string" ? p.input.path : "";
   if (file && ["Write", "Edit", "MultiEdit", "NotebookEdit", "write_file"].includes(p.tool)) {
-    const abs = path.resolve(file.replace(/^~(?=$|\/)/, os.homedir()));
+    const abs = path.resolve(file.replace(/^~(?=$|[\\/])/, os.homedir()));
+    if (process.platform === "win32") {
+      const home = os.homedir().toLowerCase() + path.sep;
+      return !abs.toLowerCase().startsWith(home) || /\\(appdata|\.ssh|\.gnupg)\\/i.test(abs.slice(home.length - 1));
+    }
     return !abs.startsWith(os.homedir() + path.sep) || /\/(Library|\.ssh|\.gnupg)\//.test(abs.slice(os.homedir().length));
   }
   return false;
@@ -82,6 +107,7 @@ export function isRisky(p: PermissionInput): boolean {
 /** Plain-English label for a rule, shown on the button and in Settings. */
 export function describeRule(rule: string): string {
   if (rule === "AppleScript") return "controlling apps with AppleScript";
+  if (rule === "PowerShell script") return "controlling apps with PowerShell scripts";
   if (rule.startsWith("Shell: ")) return `running "${rule.slice(7)}" commands`;
   if (rule === "Write" || rule === "write_file") return "creating files";
   if (rule === "Edit" || rule === "MultiEdit") return "editing files";

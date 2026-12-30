@@ -6,7 +6,7 @@ import { safeStorage } from "electron";
 
 /**
  * Where Afi gets its Claude API credential, in order:
- * 1. a key the user pasted into Afi's setup screen (encrypted with the macOS Keychain),
+ * 1. a key the user pasted into Afi's setup screen (encrypted with the macOS Keychain or Windows DPAPI),
  * 2. ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN in the environment,
  * 3. an `ant auth login` profile, which the SDK finds on its own.
  */
@@ -48,7 +48,7 @@ export class Credentials {
       if (err instanceof Anthropic.APIConnectionError) return { ok: false, error: "Couldn't reach Claude. Check your internet connection." };
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
-    if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: "The macOS Keychain isn't available to store the key." };
+    if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: process.platform === "win32" ? "Windows can't encrypt the key for storage right now." : "The macOS Keychain isn't available to store the key." };
     fs.writeFileSync(this.file, safeStorage.encryptString(trimmed), { mode: 0o600 });
     this.cached = trimmed;
     return { ok: true };

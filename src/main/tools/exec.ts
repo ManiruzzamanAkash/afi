@@ -20,7 +20,13 @@ export interface ExecOptions {
 export function exec(file: string, args: string[], opts: ExecOptions = {}): Promise<ExecResult> {
   const { cwd, timeoutMs = 120_000, input, signal, maxBytes = 200_000 } = opts;
   return new Promise((resolve) => {
-    const child = spawn(file, args, { cwd, env: childEnv(), signal });
+    // Windows can only start .cmd/.bat files through cmd.exe; quote each argument for it.
+    const viaCmd = process.platform === "win32" && /\.(cmd|bat)$/i.test(file);
+    const child = viaCmd
+      ? spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${[file, ...args].map(cmdQuote).join(" ")}"`], {
+          cwd, env: childEnv(), signal, windowsHide: true, windowsVerbatimArguments: true,
+        })
+      : spawn(file, args, { cwd, env: childEnv(), signal, windowsHide: true });
     let stdout = "";
     let stderr = "";
     let timedOut = false;
@@ -43,6 +49,12 @@ export function exec(file: string, args: string[], opts: ExecOptions = {}): Prom
     if (input !== undefined) child.stdin.end(input);
     else child.stdin.end();
   });
+}
+
+/** Quote one argument for cmd.exe the way cross-spawn does: C runtime quoting, then ^-escape cmd's metacharacters. */
+function cmdQuote(arg: string): string {
+  const crt = `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1")}"`;
+  return crt.replace(/([()\][%!^"`<>&|;, *?])/g, "^$1");
 }
 
 /** Format an ExecResult as text for Claude. */

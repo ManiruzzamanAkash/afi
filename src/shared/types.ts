@@ -1,6 +1,6 @@
 // Types shared by the main process and the overlay UI.
 
-export type AccessKind = "microphone" | "accessibility" | "screen" | "automation";
+export type AccessKind = "microphone" | "accessibility" | "screen" | "automation" | "speech";
 export type AccessState = "granted" | "denied" | "not-asked";
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -60,8 +60,10 @@ export interface AfiBridge {
   transcribe(wav: ArrayBuffer): Promise<{ text?: string; error?: string }>;
   getSettings(): Promise<Settings>;
   saveSettings(s: Partial<Settings>): Promise<Settings>;
-  accessStatus(): Promise<Record<AccessKind, AccessState>>;
-  requestAccess(kind: AccessKind): Promise<Record<AccessKind, AccessState>>;
+  /** "darwin" or "win32". */
+  platform: string;
+  accessStatus(): Promise<Partial<Record<AccessKind, AccessState>>>;
+  requestAccess(kind: AccessKind): Promise<Partial<Record<AccessKind, AccessState>>>;
   status(): Promise<{
     auth: "ok" | "missing";
     engine: EngineKind;

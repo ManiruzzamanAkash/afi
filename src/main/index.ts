@@ -4,7 +4,8 @@ import type { AgentEvent } from "../shared/types";
 import { Agent, AnthropicModel } from "./agent";
 import { ClaudeCodeEngine, claudeCodeStatus } from "./claudeCodeEngine";
 import { ConfigStore } from "./config";
-import { accessStatus, requestAccess, setAutomationKnown } from "./access";
+import { ACCESS_KINDS, accessStatus, requestAccess, setAutomationKnown } from "./access";
+import { englishVoices, helperPath, IS_WIN, playSound, speakOnce } from "./platform";
 import { describeRule, isHarmless, isRisky, ruleFor } from "./permissions";
 import { Credentials } from "./credentials";
 import { AppleSpeech, FirstAvailable, WhisperCpp } from "./stt";
@@ -26,14 +27,14 @@ const engine = () => (config.get().engine === "claude-code" ? claudeCodeEngine :
 const anyBusy = () => engines.some((e) => e.busy);
 // Apple's recognizer ships inside the packaged app; whisper.cpp is the fallback for development.
 const stt = new FirstAvailable([
-  new AppleSpeech(app.isPackaged ? path.join(process.resourcesPath, "afi-speech") : null),
+  new AppleSpeech(app.isPackaged ? helperPath(process.resourcesPath, "afi-speech") : null),
   new WhisperCpp(() => config.get().whisperModel),
 ]);
 const pendingConfirms = new Map<string, (allow: boolean) => void>();
 const pendingRules = new Map<string, string>();
 // "Hey Afi": an always-on, on-device listener bundled in the packaged app.
 const wake = new WakeListener(
-  app.isPackaged ? path.join(process.resourcesPath, "afi-listen") : null,
+  app.isPackaged ? helperPath(process.resourcesPath, "afi-listen") : null,
   (a) => void onWake(a),
   (msg) => {
     emit({ type: "error", message: msg });
@@ -224,7 +225,7 @@ async function onWake(a: WakeAction): Promise<void> {
     case "wake":
       // The orb shows that Afi is listening; the panel opens only when asked ("show me").
       emit({ type: "voice", state: "listening" });
-      void exec("/usr/bin/afplay", ["/System/Library/Sounds/Tink.aiff"]);
+      playSound("wake");
       break;
     case "heard":
       emit({ type: "voice", state: "heard", text: a.text });
@@ -286,7 +287,7 @@ async function onVoiceCommand(text: string): Promise<void> {
   listen();
   if (anyBusy()) {
     queue.push(text);
-    void exec("/usr/bin/afplay", ["/System/Library/Sounds/Pop.aiff"]); // "noted", without talking
+    playSound("queued"); // "noted", without talking
     return;
   }
   await runRequest(text, true);
@@ -343,7 +344,7 @@ async function say(text: string, voice = config.get().voice): Promise<void> {
   emit({ type: "voice", state: "speaking" });
   try {
     if (wake.running) await wake.speak(voice, text.slice(0, 4000), abort.signal);
-    else await exec("/usr/bin/say", [...(voice ? ["-v", voice] : []), text.slice(0, 4000)], { signal: abort.signal, timeoutMs: 600_000 });
+    else await speakOnce(text.slice(0, 4000), voice, abort.signal);
   } finally {
     if (speech === abort) {
       speech = null;
@@ -358,22 +359,6 @@ async function say(text: string, voice = config.get().voice): Promise<void> {
 function stopSpeaking(): void {
   speech?.abort();
   speech = null;
-}
-
-const NOVELTY_VOICES = new Set([
-  "Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos", "Wobble", "Good News",
-  "Jester", "Organ", "Superstar", "Trinoids", "Whisper", "Zarvox", "Fred", "Junior", "Ralph", "Kathy",
-]);
-
-/** English voices installed on this Mac, e.g. "Samantha" or "Ava (Premium)". */
-async function englishVoices(): Promise<string[]> {
-  const r = await exec("/usr/bin/say", ["-v", "?"]);
-  return r.stdout
-    .split("\n")
-    .map((line) => /^(.+?)\s+(en[_-]\w+)\s+#/.exec(line))
-    .filter((m): m is RegExpExecArray => !!m)
-    .map((m) => m[1].trim())
-    .filter((v) => !NOVELTY_VOICES.has(v));
 }
 
 function wireIpc(): void {
@@ -438,8 +423,8 @@ function wireIpc(): void {
   ipcMain.handle("afi:voices", englishVoices);
   ipcMain.handle("afi:access:status", () => accessStatus());
   ipcMain.handle("afi:access:request", async (_e, kind: Parameters<typeof requestAccess>[0]) => {
-    if (!["microphone", "accessibility", "screen", "automation"].includes(kind)) throw new Error("unknown access");
-    showWindow(); // macOS dialogs can hide the panel
+    if (!ACCESS_KINDS.includes(kind)) throw new Error("unknown access");
+    showWindow(); // permission dialogs can hide the panel
     const r = await requestAccess(kind);
     showWindow();
     return r;
@@ -482,14 +467,16 @@ function plainText(md: string): string {
 
 app.whenReady().then(() => {
   app.dock?.hide();
+  if (IS_WIN) app.setAppUserModelId("com.afi.assistant");
   session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === "media"));
 
   win = createWindow();
   if (!process.env.AFI_SMOKE) orb = createOrb();
-  // First run after this update: open the panel once to ask for Mac permissions up front.
+  // First run: open the panel once to ask for permissions up front.
   if (!process.env.AFI_SMOKE && !config.get().accessSetupDone) win.once("ready-to-show", showWindow);
-  const trayIcon = nativeImage.createFromPath(path.join(__dirname, "../../assets/trayTemplate.png"));
-  trayIcon.setTemplateImage(true);
+  // macOS tints a black template icon to fit the menu bar; Windows shows the amber Helper as is.
+  const trayIcon = nativeImage.createFromPath(path.join(__dirname, "../../assets", IS_WIN ? "tray-win.png" : "trayTemplate.png"));
+  if (!IS_WIN) trayIcon.setTemplateImage(true);
   tray = new Tray(trayIcon);
   tray.setContextMenu(
     Menu.buildFromTemplate([

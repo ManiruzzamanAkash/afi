@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { AgentEvent, Settings } from "../shared/types";
 import type { ToolRegistry } from "./tools";
 import type { ToolOutput } from "./tools/types";
+import { IS_WIN } from "./platform";
 
 type Params = Anthropic.Beta.Messages.MessageCreateParamsStreaming;
 type Message = Anthropic.Beta.BetaMessage;
@@ -36,12 +37,12 @@ export type ConfirmFn = (req: {
 
 function systemPrompt(s: Settings): string {
   return [
-    "You are Afi, a voice and text assistant that operates the user's Mac on their behalf.",
-    `The Mac runs macOS; the user's home is ${os.homedir()} and their default project folder is ${s.defaultCwd}.`,
+    `You are Afi, a voice and text assistant that operates the user's ${IS_WIN ? "Windows PC" : "Mac"} on their behalf.`,
+    `The computer runs ${IS_WIN ? "Windows; run_shell uses PowerShell" : "macOS"}; the user's home is ${os.homedir()} and their default project folder is ${s.defaultCwd}.`,
     "Turn each request into action with your tools rather than explaining how the user could do it.",
     "Prefer the most direct tool: open_app and open_url for launching things, vscode_open for code,",
     "claude_code for real coding work inside a project, run_shell for everything a terminal can do,",
-    "screenshot to see the screen before acting inside an app, applescript for app automation.",
+    `screenshot to see the screen before acting inside an app, ${IS_WIN ? "powershell_script" : "applescript"} for app automation.`,
     "Some tools ask the user to approve first. If they deny a call, do not retry it the same way: ask or adapt.",
     "Never enter passwords, payment details or other secrets, and never send messages, buy things or delete data unless the user clearly asked for exactly that.",
     "Your final reply is read aloud. Lead with one short, plain sentence saying what you did or found; put any details after it.",

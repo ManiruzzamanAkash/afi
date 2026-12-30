@@ -10,6 +10,7 @@ const bridge: AfiBridge = {
   getSettings: () => ipcRenderer.invoke("afi:settings:get"),
   saveSettings: (s: Partial<Settings>) => ipcRenderer.invoke("afi:settings:save", s),
   status: () => ipcRenderer.invoke("afi:status"),
+  platform: process.platform,
   accessStatus: () => ipcRenderer.invoke("afi:access:status"),
   requestAccess: (kind) => ipcRenderer.invoke("afi:access:request", kind),
   hide: () => ipcRenderer.invoke("afi:hide"),

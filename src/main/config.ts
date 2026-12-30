@@ -1,14 +1,14 @@
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Settings } from "../shared/types";
+import { DEFAULT_HOTKEY, DEFAULT_VOICE, firstName } from "./platform";
 
 const DEFAULTS: Settings = {
   engine: "",
   model: "claude-opus-5-5",
   effort: "medium",
-  hotkey: "Alt+Space",
+  hotkey: DEFAULT_HOTKEY,
   speakReplies: false,
   autoApprove: false,
   allowRules: [],
@@ -19,19 +19,9 @@ const DEFAULTS: Settings = {
   openAtLogin: true,
   accessSetupDone: false,
   wakeWord: true,
-  voice: "Samantha",
-  userName: defaultName(),
+  voice: DEFAULT_VOICE,
+  userName: firstName(),
 };
-
-/** The first name from the Mac account's full name, e.g. "Akash". */
-function defaultName(): string {
-  try {
-    const full = execFileSync("/usr/bin/id", ["-F"], { encoding: "utf8" }).trim();
-    return full.split(/\s+/)[0] ?? "";
-  } catch {
-    return "";
-  }
-}
 
 export class ConfigStore {
   private file: string;

@@ -23,6 +23,13 @@ const tray = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
   <rect x="38.5" y="38" width="7" height="17" rx="3.5"/><rect x="54.5" y="38" width="7" height="17" rx="3.5"/>
 </svg>`;
 
+// Windows tray: the Helper in its own colours (amber body, navy face, cream eyes).
+const trayWin = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <path fill="#FFB52E" d="${BODY}"/>
+  <rect x="26" y="32" width="48" height="30" rx="15" fill="#1E1A33"/>
+  <rect x="38.5" y="38" width="7" height="17" rx="3.5" fill="#FFF4DC"/><rect x="54.5" y="38" width="7" height="17" rx="3.5" fill="#FFF4DC"/>
+</svg>`;
+
 async function render(svg, size, out) {
   const big = Math.max(size, 256); // tiny windows don't load; draw large, then shrink
   const w = new BrowserWindow({ width: big, height: big, show: false, transparent: true, frame: false });
@@ -42,6 +49,7 @@ app.whenReady().then(async () => {
   await render(appIcon, 1024, path.join(__dirname, "../build/icon.png"));
   await render(tray, 18, path.join(__dirname, "../assets/trayTemplate.png"));
   await render(tray, 36, path.join(__dirname, "../assets/trayTemplate@2x.png"));
+  await render(trayWin, 32, path.join(__dirname, "../assets/tray-win.png"));
   console.log("icons rendered");
   } catch (e) {
     console.error(e);

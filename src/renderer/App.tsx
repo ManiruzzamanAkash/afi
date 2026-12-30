@@ -98,12 +98,22 @@ function reduce(items: Item[], e: AgentEvent): Item[] {
 const KEYS_URL = "https://platform.claude.com/settings/keys";
 
 /** First-run screen: connect Afi to Claude without a terminal. */
-const ACCESS: { kind: AccessKind; title: string; why: string }[] = [
-  { kind: "microphone", title: "Microphone", why: "to hear “Hey Afi” and what you ask" },
-  { kind: "automation", title: "Control other apps", why: "to open, quit and work in apps like Finder" },
-  { kind: "accessibility", title: "Accessibility", why: "to click and type for you in other apps" },
-  { kind: "screen", title: "Screen recording", why: "to look at your screen when you ask about it" },
-];
+const IS_WIN = window.afi.platform === "win32";
+/** What to call the user's computer in the UI. */
+const COMPUTER = IS_WIN ? "PC" : "Mac";
+const OS_NAME = IS_WIN ? "Windows" : "macOS";
+
+const ACCESS: { kind: AccessKind; title: string; why: string }[] = IS_WIN
+  ? [
+      { kind: "microphone", title: "Microphone", why: "to hear “Hey Afi” and what you ask. Turn on “Let desktop apps access your microphone”" },
+      { kind: "speech", title: "Online speech recognition", why: "to understand you accurately. Turn it on in Speech settings (otherwise Afi uses a rougher offline recognizer)" },
+    ]
+  : [
+      { kind: "microphone", title: "Microphone", why: "to hear “Hey Afi” and what you ask" },
+      { kind: "automation", title: "Control other apps", why: "to open, quit and work in apps like Finder" },
+      { kind: "accessibility", title: "Accessibility", why: "to click and type for you in other apps" },
+      { kind: "screen", title: "Screen recording", why: "to look at your screen when you ask about it" },
+    ];
 
 const ASK_LEVELS = [
   { id: "never", title: "Just do it", fine: "Never ask. Afi does everything you ask, including deleting files." },
@@ -112,11 +122,11 @@ const ASK_LEVELS = [
 ] as const;
 
 /**
- * One-time setup after sign-in: ask macOS for every kind of access now, and choose
+ * One-time setup after sign-in: ask the OS for every kind of access now, and choose
  * how much Afi asks, so it doesn't stop mid-task for permissions.
  */
 function AccessSetup({ settings, onDone }: { settings: Settings; onDone: (s: Settings) => void }) {
-  const [access, setAccess] = useState<Record<AccessKind, AccessState> | null>(null);
+  const [access, setAccess] = useState<Partial<Record<AccessKind, AccessState>> | null>(null);
   const [asking, setAsking] = useState<AccessKind | "all" | null>(null);
   const level = settings.autoApprove ? "never" : settings.askOnlyRisky ? "risky" : "changes";
 
@@ -140,7 +150,11 @@ function AccessSetup({ settings, onDone }: { settings: Settings; onDone: (s: Set
   return (
     <div className="setup">
       <h2><Helper size={30} /> Let Afi help without interrupting</h2>
-      <p>macOS asks once for each kind of access. Allow them now, so Afi doesn't stop in the middle of a task to ask.</p>
+      <p>
+        {IS_WIN
+          ? "Windows keeps these switches in Settings. Turn them on now, so Afi can listen without stopping to ask."
+          : "macOS asks once for each kind of access. Allow them now, so Afi doesn't stop in the middle of a task to ask."}
+      </p>
       {ACCESS.map((a) => {
         const st = access?.[a.kind];
         return (
@@ -153,7 +167,7 @@ function AccessSetup({ settings, onDone }: { settings: Settings; onDone: (s: Set
               <span className="granted">✓ Allowed</span>
             ) : (
               <button disabled={!!asking} onClick={() => request(a.kind)}>
-                {asking === a.kind ? "Waiting…" : st === "denied" ? "Open Settings" : "Allow"}
+                {asking === a.kind ? "Waiting…" : st === "denied" || IS_WIN ? "Open Settings" : "Allow"}
               </button>
             )}
           </div>
@@ -161,7 +175,7 @@ function AccessSetup({ settings, onDone }: { settings: Settings; onDone: (s: Set
       })}
       <div className="row">
         <button className="primary" disabled={!!asking} onClick={allowAll}>
-          {asking === "all" ? "Asking macOS…" : "Allow all"}
+          {asking === "all" ? `Asking ${OS_NAME}…` : IS_WIN ? "Open all settings" : "Allow all"}
         </button>
       </div>
 
@@ -206,15 +220,15 @@ function Setup({ status, onDone }: { status: Status; onDone: () => void }) {
   return (
     <div className="setup">
       <h2><Helper size={30} /> Welcome to Afi</h2>
-      <p>Afi uses Claude to understand what you ask and do it on your Mac. Choose how it connects to Claude:</p>
+      <p>Afi uses Claude to understand what you ask and do it on your {COMPUTER}. Choose how it connects to Claude:</p>
 
       <div className="choice">
         <div>
           <b>Use my Claude subscription</b> <span className="tag">recommended</span>
           <div className="fine">
-            {cc === "ready" && "Afi works through Claude Code on this Mac, using the Claude account it's signed in with. Nothing to paste."}
+            {cc === "ready" && `Afi works through Claude Code on this ${COMPUTER}, using the Claude account it's signed in with. Nothing to paste.`}
             {cc === "not-signed-in" && "Claude Code is installed but not signed in. Open Claude Code once, sign in with your Claude account, then come back."}
-            {cc === "not-installed" && "This uses the Claude Code app on your Mac, which isn't installed yet."}
+            {cc === "not-installed" && `This uses the Claude Code app on your ${COMPUTER}, which isn't installed yet.`}
           </div>
         </div>
         {cc === "ready" && <button className="primary" onClick={useSubscription}>Use my subscription</button>}
@@ -234,7 +248,7 @@ function Setup({ status, onDone }: { status: Status; onDone: () => void }) {
         <>
           <p className="fine">
             <button onClick={() => window.afi.openExternal(KEYS_URL)}>Get my API key</button> then paste it here (it starts
-            with <code>sk-ant-</code>). It's stored in your Mac's Keychain and only sent to Claude.
+            with <code>sk-ant-</code>). It's stored encrypted on your {COMPUTER} ({IS_WIN ? "Windows data protection" : "the macOS Keychain"}) and only sent to Claude.
           </p>
           <div className="row">
             <input
@@ -258,7 +272,7 @@ function Setup({ status, onDone }: { status: Status; onDone: () => void }) {
 
 /** Turns a key press into Electron's shortcut format, e.g. "Alt+Space" or "CommandOrControl+Shift+K". */
 function toAccelerator(e: React.KeyboardEvent): string | null {
-  const mods = [e.metaKey && "Command", e.ctrlKey && "Control", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean) as string[];
+  const mods = [e.metaKey && (IS_WIN ? "Super" : "Command"), e.ctrlKey && "Control", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean) as string[];
   const code = e.code;
   let key: string | null = null;
   if (code === "Space") key = "Space";
@@ -273,6 +287,7 @@ function toAccelerator(e: React.KeyboardEvent): string | null {
 
 /** Shows ⌥ Space style names for an Electron shortcut. */
 function prettyShortcut(accel: string): string {
+  if (IS_WIN) return accel.replace("Control", "Ctrl").replace("Super", "Win").split("+").join(" + ");
   const names: Record<string, string> = { Command: "⌘", CommandOrControl: "⌘", Control: "⌃", Alt: "⌥", Option: "⌥", Shift: "⇧" };
   return accel.split("+").map((p) => names[p] ?? p).join(" ");
 }
@@ -404,7 +419,7 @@ export function App() {
           autoFocus
           rows={1}
           value={input}
-          placeholder={busy ? "Working… (Esc to stop)" : "Ask Afi to do anything on your Mac"}
+          placeholder={busy ? "Working… (Esc to stop)" : `Ask Afi to do anything on your ${COMPUTER}`}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
@@ -511,7 +526,7 @@ export function App() {
             <input type="checkbox" checked={settings.askOnlyRisky} onChange={(e) => save({ askOnlyRisky: e.target.checked })} />
             Only ask before risky actions (deleting files, sudo, system changes)
           </label>
-          <button onClick={() => save({ accessSetupDone: false })}>Check Mac permissions…</button>
+          <button onClick={() => save({ accessSetupDone: false })}>Check {COMPUTER} permissions…</button>
           <label className="check danger">
             <input type="checkbox" checked={settings.autoApprove} onChange={(e) => save({ autoApprove: e.target.checked })} />
             Run risky actions without asking
