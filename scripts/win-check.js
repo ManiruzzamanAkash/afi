@@ -104,6 +104,13 @@ function helperLines(args, onLine, ms) {
     assert.ok(lines.length > 0);
   });
 
+  await step("speech helper speaks", async () => {
+    const exe = process.env.AFI_LISTEN || path.join(__dirname, "../build/win/afi-listen.exe");
+    const { exec } = require("../dist/main/tools/exec");
+    const r = await exec(exe, ["--say", "Hello from Afi."], { timeoutMs: 30_000 });
+    assert.equal(r.code, 0, r.stderr);
+  });
+
   await step("speech helper starts listening (or reports why not) and speaks", async () => {
     let ready = false;
     const lines = await helperLines(

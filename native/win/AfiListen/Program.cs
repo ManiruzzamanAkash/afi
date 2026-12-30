@@ -187,7 +187,7 @@ sealed class Voice : IDisposable
     public static IEnumerable<string> Names()
     {
         using var s = new SpeechSynthesizer();
-        return s.GetInstalledVoices().Where(v => v.Enabled).Select(v => $"{v.VoiceInfo.Name}\t{v.VoiceInfo.Culture.Name}\t{v.VoiceInfo.Gender}").ToList();
+        return s.GetInstalledVoices().Where(v => v.Enabled).Select(v => $"{v.VoiceInfo.Name}\t{v.VoiceInfo.Culture?.Name}\t{v.VoiceInfo.Gender}").ToList();
     }
 
     public void Speak(string voice, string text)
@@ -206,6 +206,8 @@ sealed class Voice : IDisposable
             if (!e.Cancelled && mine == gen) Out.Emit("spoken");
         }
     }
+
+    public bool Speaking => synth.State == SynthesizerState.Speaking;
 
     public void Hush()
     {
@@ -227,6 +229,16 @@ static class Program
             return 0;
         }
         if (args.Length >= 2 && args[0] == "--file") return TranscribeFile(args[1]);
+        if (args.Length >= 2 && args[0] == "--say")
+        {
+            // Speak once and exit; used by tests and as a check that voices work.
+            using var once = new Voice();
+            Console.SetOut(new StringWriter()); // the "spoken" event isn't wanted here
+            once.Speak(args.Length >= 3 ? args[2] : "", args[1]);
+            await Task.Delay(100);
+            while (once.Speaking) await Task.Delay(100);
+            return 0;
+        }
 
         IHearing hearing;
         var engine = "winrt";
@@ -247,7 +259,7 @@ static class Program
             }
             catch (Exception ex2)
             {
-                Out.Emit("error", "msg", $"Couldn't start listening: {ex2.Message}. Check that a microphone is connected and that Afi may use it in Settings > Privacy & security > Microphone.");
+                Out.Emit("error", "msg", $"Couldn't start listening: {ex2.Message.TrimEnd('.')}. Check that a microphone is connected and that Afi may use it in Settings > Privacy & security > Microphone.");
                 return 1;
             }
         }
