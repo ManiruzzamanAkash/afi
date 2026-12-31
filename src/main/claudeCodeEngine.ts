@@ -98,6 +98,11 @@ export class ClaudeCodeEngine {
       effort: settings.effort,
       env: childEnv() as Record<string, string>,
       mcpServers: { afi: afiServer },
+      // Leave the user's own Claude Code setup (their CLAUDE.md, skills, hooks, settings)
+      // out of Afi's requests: it is written for their coding sessions, and running it here
+      // made Afi slower and its spoken replies chatty. Sign-in is not affected.
+      settingSources: [],
+      skills: [],
       systemPrompt: {
         type: "preset",
         preset: "claude_code",
