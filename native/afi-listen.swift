@@ -43,11 +43,53 @@ final class Listener {
     private let synth = AVSpeechSynthesizer()
     private var speakGen = 0
     private var playerFormat: AVAudioFormat?
+    // Watchdog: when macOS's audio service restarts (coreaudiod), or the mic changes, the
+    // engine keeps running but hears nothing but zeros, forever. Real microphones always
+    // pick up a little noise, so long exact silence or no audio at all means the mic is
+    // gone. Then this helper exits and Afi starts a fresh one.
+    private var lastBuffer = Date()
+    private var silentSince: Date?
+    private var engineTouched = Date()
+    private let fakeSilence = ProcessInfo.processInfo.environment["AFI_LISTEN_FAKE_SILENCE"] == "1"
 
     init(recognizer: SFSpeechRecognizer) {
         self.recognizer = recognizer
         engine.attach(player)
         _ = engine.mainMixerNode // voice processing needs the output side too
+        NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            self?.configurationChanged()
+        }
+    }
+
+    /// The input or output device changed under the engine (a headset, the default mic, or
+    /// the audio service restarting). Start the engine again on whatever is there now.
+    private func configurationChanged() {
+        guard running, !synth.isSpeaking, Date().timeIntervalSince(engineTouched) > 1 else { return }
+        emit(["t": "recognizer", "msg": "Audio devices changed; restarting the microphone."])
+        player.stop()
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        playerFormat = nil
+        if startEngine() == nil { giveUp("The microphone couldn't restart after an audio change.") }
+        restart()
+    }
+
+    private func giveUp(_ why: String) {
+        emit(["t": "recognizer", "msg": "\(why) Starting the listener again."])
+        exit(3)
+    }
+
+    private func checkAlive() {
+        guard running else { return }
+        let now = Date()
+        if now.timeIntervalSince(engineTouched) < 3 { return } // just (re)started
+        if now.timeIntervalSince(lastBuffer) > 10 { giveUp("No sound from the microphone for 10 seconds.") }
+        if peak == 0 {
+            if silentSince == nil { silentSince = now }
+            if now.timeIntervalSince(silentSince!) > 15 { giveUp("The microphone has been completely silent for 15 seconds.") }
+        } else {
+            silentSince = nil
+        }
     }
 
     func start() {
@@ -61,6 +103,7 @@ final class Listener {
         levelTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             emit(["t": "level", "peak": String(format: "%.4f", self.peak)])
+            self.checkAlive()
             self.peak = 0
         }
     }
@@ -71,6 +114,7 @@ final class Listener {
     private func setVoiceProcessing(_ on: Bool) {
         let input = engine.inputNode
         guard input.isVoiceProcessingEnabled != on else { return }
+        engineTouched = Date()
         let wasRunning = running
         if wasRunning {
             player.stop()
@@ -102,6 +146,8 @@ final class Listener {
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             guard let self = self else { return }
+            if self.fakeSilence { buffer.floatChannelData.map { $0[0].update(repeating: 0, count: Int(buffer.frameLength)) } }
+            DispatchQueue.main.async { self.lastBuffer = Date() }
             // With voice processing on, the input can have many channels; the cleaned-up
             // voice is channel 0, and the recognizer wants mono.
             self.request?.append(self.mono(buffer) ?? buffer)
@@ -110,6 +156,9 @@ final class Listener {
                 for i in 0..<Int(buffer.frameLength) { self.peak = max(self.peak, abs(ch[i])) }
             }
         }
+        engineTouched = Date()
+        lastBuffer = Date()
+        silentSince = nil
         engine.prepare()
         do {
             try engine.start()

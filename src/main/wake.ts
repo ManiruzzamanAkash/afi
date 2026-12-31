@@ -202,10 +202,21 @@ export class WakeListener {
     return this.child !== null;
   }
 
+  /** Set by stop(): the helper should stay stopped. */
+  private wanted = false;
+  private respawnTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Delay before starting the helper again after it exits on its own; doubles up to a minute. */
+  private backoffMs = 1000;
+  private startedAt = 0;
+
   start(): void {
+    this.wanted = true;
+    if (this.respawnTimer) clearTimeout(this.respawnTimer);
+    this.respawnTimer = null;
     if (this.child || !this.available()) return;
     const child = spawn(this.helperPath!, ["en-US"], { windowsHide: true });
     this.child = child;
+    this.startedAt = Date.now();
     readline.createInterface({ input: child.stdout }).on("line", (line) => {
       this.log(line);
       let msg: { t: string; text?: string; msg?: string };
@@ -221,15 +232,31 @@ export class WakeListener {
     readline.createInterface({ input: child.stderr }).on("line", (line) => this.log(`stderr: ${line}`));
     child.on("exit", (code, signal) => {
       this.log(`exit ${code ?? signal}`);
+      if (this.child !== child) return; // an old helper, already replaced
       this.child = null;
       this.spoken?.();
       this.stopTimer();
+      // The helper exits on its own when the microphone dies (e.g. macOS restarted its
+      // audio service) or it crashed. Start a fresh one so "Hey Afi" keeps working.
+      // Exit code 1 means missing permissions or language: retrying won't help.
+      if (!this.wanted || code === 1) return;
+      if (Date.now() - this.startedAt > 5 * 60_000) this.backoffMs = 1000;
+      const delay = this.backoffMs;
+      this.backoffMs = Math.min(60_000, this.backoffMs * 2);
+      this.log(`restarting the listener in ${delay} ms`);
+      this.respawnTimer = setTimeout(() => {
+        this.respawnTimer = null;
+        if (this.wanted) this.start();
+      }, delay);
     });
     this.apply(this.machine.listenForWake());
     this.timer = setInterval(() => this.apply(this.machine.tick(Date.now())), 200);
   }
 
   stop(): void {
+    this.wanted = false;
+    if (this.respawnTimer) clearTimeout(this.respawnTimer);
+    this.respawnTimer = null;
     this.stopTimer();
     this.child?.kill();
     this.child = null;
