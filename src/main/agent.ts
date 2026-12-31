@@ -49,6 +49,11 @@ function systemPrompt(s: Settings): string {
   ].join("\n");
 }
 
+export interface SendOptions {
+  /** Added to the request for Claude only (not shown): what the user was looking at. */
+  context?: string;
+}
+
 /** One conversation with Claude. History is append-only, as preserved thinking requires. */
 export class Agent {
   private history: MessageParam[] = [];
@@ -58,6 +63,8 @@ export class Agent {
     private model: ModelClient,
     private tools: ToolRegistry,
     private getSettings: () => Settings,
+    /** More instructions, read for every request (what Afi remembers about the user). */
+    private extraInstructions: () => string = () => "",
   ) {}
 
   get busy(): boolean {
@@ -74,7 +81,7 @@ export class Agent {
     this.history = [];
   }
 
-  async send(text: string, emit: (e: AgentEvent) => void, confirm: ConfirmFn): Promise<void> {
+  async send(text: string, emit: (e: AgentEvent) => void, confirm: ConfirmFn, opts: SendOptions = {}): Promise<void> {
     if (this.abort) throw new Error("Afi is already working on something");
     const abort = new AbortController();
     this.abort = abort;
@@ -82,7 +89,7 @@ export class Agent {
     // run that is still finishing can never leak tool results into it.
     const history = this.history;
     emit({ type: "user", text });
-    history.push({ role: "user", content: text });
+    history.push({ role: "user", content: opts.context ? `${text}\n\n${opts.context}` : text });
     try {
       await this.loop(history, emit, confirm, abort.signal);
     } catch (err) {
@@ -103,7 +110,7 @@ export class Agent {
           {
             model: settings.model,
             max_tokens: 64000,
-            system: systemPrompt(settings),
+            system: [systemPrompt(settings), this.extraInstructions()].filter(Boolean).join("\n\n"),
             tools: this.tools.definitions(),
             messages: history,
             output_config: { effort: settings.effort },

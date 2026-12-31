@@ -13,7 +13,15 @@ const READ_ONLY_TOOLS = new Set([
 ]);
 
 /** Afi's own tools (API mode) that are harmless. */
-const HARMLESS_AFI_TOOLS = new Set(["open_app", "open_url", "vscode_open", "speak", "screenshot", "browser_active_tab"]);
+const HARMLESS_AFI_TOOLS = new Set([
+  "open_app", "open_url", "vscode_open", "speak", "screenshot", "browser_active_tab",
+  "remember", "forget", "selected_text", "list_routines", "remove_routine",
+]);
+
+/** Afi's tools reach Claude Code through an MCP server named "afi": mcp__afi__remember -> remember. */
+export function afiToolName(tool: string): string {
+  return tool.startsWith("mcp__afi__") ? tool.slice("mcp__afi__".length) : tool;
+}
 
 // Opening, focusing, hiding or quitting an app, opening a URL or file, speaking.
 const APP_CONTROL = [
@@ -80,7 +88,7 @@ export function ruleFor(p: PermissionInput): string | null {
     if (p.tool === "powershell_script") return "PowerShell script";
     return `Shell: ${cmd.split(/\s+/)[0]}`;
   }
-  if (p.tool === "claude_code") return null;
+  if (p.tool === "claude_code" || p.tool === "add_routine") return null;
   return p.tool;
 }
 
@@ -90,6 +98,8 @@ export function ruleFor(p: PermissionInput): string | null {
  * files outside the home folder. Everything else just runs.
  */
 export function isRisky(p: PermissionInput): boolean {
+  // A routine runs a request later, unattended: always ask before adding one.
+  if (p.tool === "add_routine") return true;
   const cmd = command(p);
   if (cmd) return dangerous(cmd);
   const file = typeof p.input.file_path === "string" ? p.input.file_path : typeof p.input.path === "string" ? p.input.path : "";

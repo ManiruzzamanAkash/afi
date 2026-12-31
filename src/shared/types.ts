@@ -40,6 +40,23 @@ export interface Settings {
   orbPosition: { x: number; y: number } | null;
 }
 
+/** A request Afi runs by itself on a schedule. */
+export interface Routine {
+  id: string;
+  /** Short label, e.g. "Morning check". */
+  name: string;
+  /** What Afi is asked to do, in the user's words. */
+  prompt: string;
+  /** 24-hour local time, "HH:MM". */
+  time: string;
+  days: Array<"sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat">;
+  /** Say the first sentence of the result out loud (a notification is always shown). */
+  speak: boolean;
+  enabled: boolean;
+  createdAt: number;
+  lastRun?: number;
+}
+
 /** Events the main process sends to the overlay while a task runs. */
 export type AgentEvent =
   | { type: "user"; text: string }
@@ -79,6 +96,13 @@ export interface AfiBridge {
   openExternal(url: string): Promise<void>;
   /** From the orb: open or hide the panel. */
   togglePanel(): Promise<void>;
+  /** What Afi remembers about the user (Markdown list), and replacing it. */
+  memoryGet(): Promise<string>;
+  memorySet(text: string): Promise<string>;
+  routines(): Promise<Array<Routine & { schedule: string }>>;
+  routineUpdate(id: string, patch: { enabled?: boolean; speak?: boolean }): Promise<void>;
+  routineRemove(id: string): Promise<void>;
+  routineRun(id: string): Promise<void>;
   /** Dragging the floating Helper: "start" when the pointer goes down, "move" while it moves, "end" when it lifts. */
   orbDrag(phase: "start" | "move" | "end", screenX: number, screenY: number): void;
   voices(): Promise<string[]>;

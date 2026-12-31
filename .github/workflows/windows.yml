@@ -35,6 +35,7 @@ jobs:
           node scripts/smoke.js
           node scripts/wake-test.js
           node scripts/permissions-test.js
+          node scripts/features-test.js
 
       - name: Build the voice helper
         run: npm run build:helper:win

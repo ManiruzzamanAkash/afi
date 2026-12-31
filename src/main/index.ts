@@ -1,12 +1,16 @@
 import path from "node:path";
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, screen, session, shell, Tray } from "electron";
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, Notification, screen, session, shell, Tray } from "electron";
 import type { AgentEvent } from "../shared/types";
 import { Agent, AnthropicModel } from "./agent";
 import { ClaudeCodeEngine, claudeCodeStatus } from "./claudeCodeEngine";
 import { ConfigStore } from "./config";
 import { ACCESS_KINDS, accessStatus, requestAccess, setAutomationKnown } from "./access";
 import { englishVoices, helperPath, IS_WIN, playSound, speakOnce } from "./platform";
-import { describeRule, isHarmless, isRisky, ruleFor } from "./permissions";
+import { afiToolName, describeRule, isHarmless, isRisky, ruleFor } from "./permissions";
+import { Memory } from "./memory";
+import { describeSchedule, Routines } from "./routines";
+import { captureFrontApp, contextLine, replaceSelection, selectedText } from "./context";
+import { setAfiHost } from "./tools/afi";
 import { Credentials } from "./credentials";
 import { AppleSpeech, FirstAvailable, WhisperCpp } from "./stt";
 import { TOOLS, ToolRegistry } from "./tools";
@@ -19,8 +23,10 @@ if (!app.requestSingleInstanceLock()) app.quit();
 
 const config = new ConfigStore(app.getPath("userData"));
 const credentials = new Credentials(app.getPath("userData"));
-const apiEngine = new Agent(new AnthropicModel(() => credentials.client()), new ToolRegistry(TOOLS), () => config.get());
-const claudeCodeEngine = new ClaudeCodeEngine(() => config.get());
+const memory = new Memory(app.getPath("userData"));
+const routines = new Routines(app.getPath("userData"));
+const apiEngine = new Agent(new AnthropicModel(() => credentials.client()), new ToolRegistry(TOOLS), () => config.get(), () => memory.prompt());
+const claudeCodeEngine = new ClaudeCodeEngine(() => config.get(), () => memory.prompt());
 const engines = [apiEngine, claudeCodeEngine];
 /** The engine the user picked: their own Claude Code (subscription) or an API key. */
 const engine = () => (config.get().engine === "claude-code" ? claudeCodeEngine : apiEngine);
@@ -152,6 +158,20 @@ function createOrb(): BrowserWindow {
 
 function showWindow(): void {
   if (!win) return;
+  // Note the app the user was in first, so "this" and "selected" mean something.
+  // On a Mac that's instant; on Windows it takes a PowerShell call, so wait briefly for it.
+  if (!win.isVisible()) {
+    const capture = captureFrontApp();
+    if (IS_WIN) {
+      void Promise.race([capture, new Promise((r) => setTimeout(r, 800))]).then(revealWindow);
+      return;
+    }
+  }
+  revealWindow();
+}
+
+function revealWindow(): void {
+  if (!win) return;
   const cursor = screen.getCursorScreenPoint();
   const { workArea } = screen.getDisplayNearestPoint(cursor);
   const [w] = win.getSize();
@@ -221,8 +241,9 @@ async function runRequest(text: string, spoken: boolean): Promise<void> {
 const ACKS = ["Got it.", "On it.", "Okay."];
 
 function sendToEngine(text: string, spoken: boolean): Promise<void> {
+  const context = contextLine();
   return engine().send(text, emit, async (req) => {
-    const action = { tool: req.name, input: req.input };
+    const action = { tool: afiToolName(req.name), input: req.input };
     if (isHarmless(action)) return true;
     if (config.get().askOnlyRisky && !isRisky(action)) return true;
     const rule = ruleFor(action);
@@ -251,7 +272,93 @@ function sendToEngine(text: string, spoken: boolean): Promise<void> {
       });
     }
     return answer;
-  });
+  }, { context });
+}
+
+/** Hide Afi's panel so the app the user was in is in front again; returns how to bring it back. */
+async function stepAside(): Promise<() => void> {
+  const visible = !!win?.isVisible();
+  if (visible) {
+    win!.hide();
+    if (!IS_WIN) app.hide();
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  return () => {
+    if (visible) win?.showInactive();
+  };
+}
+
+setAfiHost({
+  remember: (note) => memory.add(note),
+  forget: (match) => memory.forget(match),
+  async selectedText() {
+    let back = () => {};
+    try {
+      return await selectedText(async () => {
+        back = await stepAside();
+      });
+    } finally {
+      back();
+    }
+  },
+  async replaceSelection(text) {
+    let back = () => {};
+    try {
+      return await replaceSelection(text, async () => {
+        back = await stepAside();
+      });
+    } finally {
+      back();
+    }
+  },
+  addRoutine(r) {
+    const added = routines.add(r);
+    return `Added routine "${added.name}" (${describeSchedule(added)}).`;
+  },
+  listRoutines() {
+    const all = routines.all();
+    if (!all.length) return "No routines yet.";
+    return all
+      .map((r) => `- ${r.name} (${describeSchedule(r)}${r.enabled ? "" : ", paused"}): ${r.prompt}`)
+      .join("\n");
+  },
+  removeRoutine(q) {
+    const r = routines.find(q);
+    if (!r) return `No routine matches "${q}".`;
+    routines.remove(r.id);
+    return `Removed routine "${r.name}".`;
+  },
+});
+
+/** Run routines that are due, one at a time, when Afi isn't busy with something else. */
+let routineRunning = false;
+async function checkRoutines(): Promise<void> {
+  if (routineRunning || anyBusy() || pendingConfirms.size || wake.inConversation) return;
+  const [due] = routines.due();
+  if (!due) return;
+  routineRunning = true;
+  try {
+    await runRoutine(due.id);
+  } finally {
+    routineRunning = false;
+  }
+}
+
+async function runRoutine(id: string): Promise<void> {
+  const r = routines.update(id, { lastRun: Date.now() });
+  if (!r) return;
+  await sendToEngine(`(Routine "${r.name}") ${r.prompt}`, false);
+  const text = plainText(lastReply);
+  if (!text) return;
+  if (Notification.isSupported()) {
+    const n = new Notification({ title: `Afi: ${r.name}`, body: text.slice(0, 280) });
+    n.on("click", showWindow);
+    n.show();
+  }
+  if (r.speak) {
+    for (let i = 0; i < 25 && wake.hearing; i++) await new Promise((res) => setTimeout(res, 200));
+    await say((text.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? text).slice(0, 300));
+  }
 }
 
 async function onWake(a: WakeAction): Promise<void> {
@@ -260,6 +367,7 @@ async function onWake(a: WakeAction): Promise<void> {
       stopSpeaking();
       break;
     case "wake":
+      void captureFrontApp();
       // The orb shows that Afi is listening; the panel opens only when asked ("show me").
       emit({ type: "voice", state: "listening" });
       playSound("wake");
@@ -466,6 +574,23 @@ function wireIpc(): void {
     showWindow();
     return r;
   });
+  ipcMain.handle("afi:memory:get", () => memory.read());
+  ipcMain.handle("afi:memory:set", (_e, text: string) => {
+    memory.write(String(text ?? ""));
+    return memory.read();
+  });
+  ipcMain.handle("afi:routines:list", () => routines.all().map((r) => ({ ...r, schedule: describeSchedule(r) })));
+  ipcMain.handle("afi:routines:update", (_e, id: string, patch: { enabled?: boolean; speak?: boolean }) => {
+    const safe: { enabled?: boolean; speak?: boolean } = {};
+    if (typeof patch?.enabled === "boolean") safe.enabled = patch.enabled;
+    if (typeof patch?.speak === "boolean") safe.speak = patch.speak;
+    routines.update(String(id), safe);
+  });
+  ipcMain.handle("afi:routines:remove", (_e, id: string) => void routines.remove(String(id)));
+  ipcMain.handle("afi:routines:run", async (_e, id: string) => {
+    if (anyBusy()) throw new Error("Afi is busy. Try again when it's done.");
+    await runRoutine(String(id));
+  });
   ipcMain.on("afi:orb:drag", (_e, phase, x, y) => {
     if ((phase === "start" || phase === "move" || phase === "end") && Number.isFinite(x) && Number.isFinite(y)) onOrbDrag(phase, { x, y });
   });
@@ -512,6 +637,7 @@ app.whenReady().then(() => {
 
   win = createWindow();
   if (!process.env.AFI_SMOKE) orb = createOrb();
+  if (!process.env.AFI_SMOKE) setInterval(() => void checkRoutines(), 30_000);
   // Screens added, removed or resized: keep the Helper on one.
   const replaceOrb = () => {
     const p = orbPlace(config.get().orbPosition);

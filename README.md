@@ -63,6 +63,13 @@ The first time Afi does certain things, macOS asks for permission (for **Afi**, 
 - **Automation**, when it controls Terminal, Safari, Chrome and so on via AppleScript.
 - **Accessibility**, if you ask it to type or click through System Events.
 
+## Memory, your screen, routines and selected text
+
+- **Memory:** say "remember that my shop project is in ~/workspace/shop" and Afi knows it in every later conversation. Afi also notes lasting facts on its own. See and edit everything it remembers in ⚙ Settings > *What Afi remembers about you*; say "forget …" to remove a note.
+- **Your screen:** Afi notes which app you were in when you called it. "What's this error?" or "what am I looking at?" makes it take a screenshot and look (Afi's own windows are left out).
+- **Selected text:** select text in any app, then say or type "fix the grammar in this", "translate this to Bangla" or "summarize what I selected". Afi copies the selection (your clipboard is put back afterwards) and, when you asked for a change, pastes the new text over it. On a Mac this needs Accessibility access for Afi.
+- **Routines:** "every weekday at 9, check my GitHub pull requests and tell me what needs me". Afi asks once to set it up, then runs it at that time, shows a notification and says the first sentence. A run missed while the computer slept happens when it wakes, up to 3 hours late. Pause, run now or delete routines in ⚙ Settings.
+
 ## Things to try
 
 - "Open my afi project in VS Code"

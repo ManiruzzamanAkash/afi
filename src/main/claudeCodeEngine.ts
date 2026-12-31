@@ -5,6 +5,10 @@ import type { AgentEvent, Settings } from "../shared/types";
 import type { ConfirmFn } from "./agent";
 import { childEnv, which } from "./bin";
 import { exec } from "./tools/exec";
+import type { SendOptions } from "./agent";
+import { AFI_TOOLS } from "./tools/afi";
+import { SCREENSHOT_TOOL } from "./tools";
+import type { Tool } from "./tools/types";
 
 // Types only; the SDK itself is an ES module, loaded with import() below.
 import type { CanUseTool, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -20,7 +24,10 @@ export class ClaudeCodeEngine {
   private sessionId: string | undefined;
   private abort: AbortController | null = null;
 
-  constructor(private getSettings: () => Settings) {}
+  constructor(
+    private getSettings: () => Settings,
+    private extraInstructions: () => string = () => "",
+  ) {}
 
   get busy(): boolean {
     return this.abort !== null;
@@ -36,13 +43,13 @@ export class ClaudeCodeEngine {
     this.sessionId = undefined;
   }
 
-  async send(text: string, emit: (e: AgentEvent) => void, confirm: ConfirmFn): Promise<void> {
+  async send(text: string, emit: (e: AgentEvent) => void, confirm: ConfirmFn, opts: SendOptions = {}): Promise<void> {
     if (this.abort) throw new Error("Afi is already working on something");
     const abort = new AbortController();
     this.abort = abort;
     emit({ type: "user", text });
     try {
-      await this.run(text, emit, confirm, abort);
+      await this.run(opts.context ? `${text}\n\n${opts.context}` : text, emit, confirm, abort);
     } catch (err) {
       emit({ type: "error", message: abort.signal.aborted ? "Stopped." : err instanceof Error ? err.message : String(err) });
     } finally {
@@ -55,7 +62,18 @@ export class ClaudeCodeEngine {
     const claude = which("claude");
     if (!claude) throw new Error("Claude Code isn't installed. Install it from claude.com/claude-code, or switch Afi to an API key in ⚙ Settings.");
     const settings = this.getSettings();
-    const { query } = await import("@anthropic-ai/claude-agent-sdk");
+    const sdk = await import("@anthropic-ai/claude-agent-sdk");
+    const { query } = sdk;
+    // Afi's own tools (memory, screenshot, selected text, routines) as an in-process MCP server.
+    const afiServer = sdk.createSdkMcpServer({
+      name: "afi",
+      tools: [...(AFI_TOOLS as Tool[]), SCREENSHOT_TOOL].map((t) =>
+        sdk.tool(t.name, t.description, (t.schema as unknown as { shape: Record<string, never> }).shape, async (args: unknown) => {
+          const out = await t.run(t.schema.parse(args), { settings, signal: abort.signal });
+          return { content: toMcpContent(out) };
+        }),
+      ),
+    });
 
     const canUseTool: CanUseTool = async (toolName, input, { toolUseID }) => {
       if (settings.autoApprove) return { behavior: "allow" };
@@ -79,7 +97,12 @@ export class ClaudeCodeEngine {
       includePartialMessages: true,
       effort: settings.effort,
       env: childEnv() as Record<string, string>,
-      systemPrompt: { type: "preset", preset: "claude_code", append: process.platform === "win32" ? WINDOWS_PROMPT : MAC_PROMPT },
+      mcpServers: { afi: afiServer },
+      systemPrompt: {
+        type: "preset",
+        preset: "claude_code",
+        append: [process.platform === "win32" ? WINDOWS_PROMPT : MAC_PROMPT, AFI_TOOLS_PROMPT, this.extraInstructions()].filter(Boolean).join("\n\n"),
+      },
     };
 
     const toolNames = new Map<string, string>();
@@ -146,7 +169,7 @@ const MAC_PROMPT = [
   "Act rather than explain. Useful commands: `open -a <App>` to launch apps, `open <url>` for web pages,",
   "`osascript -e 'tell application \"<App>\" to quit'` to close an app (run it as one plain command so it needs no approval),",
   "`osascript` for app automation (Safari/Chrome tabs, Music, Finder, System Events),",
-  "`screencapture -x /tmp/afi.jpg` then Read the file to look at the screen,",
+
   "`code <path>` (or `open -a 'Visual Studio Code' <path>`) for VS Code, `say` to speak.",
   "Never enter passwords or payment details, and never send messages, buy things or delete data unless the user clearly asked for exactly that.",
   "Your final reply is read aloud. Lead with one short, plain sentence saying what you did or found; put any details after it. Don't narrate your steps.",
@@ -159,11 +182,27 @@ const WINDOWS_PROMPT = [
   "`Start-Process <app or url>` to launch apps and web pages (for Start-menu apps, `Get-StartApps <name>` then `Start-Process shell:AppsFolder\\<AppID>`),",
   "`Stop-Process -Name <process>` to close an app, `Set-Clipboard`/`Get-Clipboard` for the clipboard,",
   "COM objects (Excel.Application, Outlook.Application, Shell.Application) and UI Automation for app automation,",
-  "a System.Drawing screen capture saved to %TEMP% then Read the file to look at the screen,",
+
   "`code <path>` for VS Code, System.Speech to speak.",
   "Never enter passwords or payment details, and never send messages, buy things or delete data unless the user clearly asked for exactly that.",
   "Your final reply is read aloud. Lead with one short, plain sentence saying what you did or found; put any details after it. Don't narrate your steps.",
 ].join("\n");
+
+const AFI_TOOLS_PROMPT = [
+  "Afi's own tools (the mcp__afi__ ones): screenshot to look at the screen (use it whenever the user says \"this\", \"here\" or \"on my screen\"),",
+  "selected_text to read the text the user highlighted and replace_selection to paste new text over it,",
+  "remember and forget for lasting notes about the user, and add_routine, list_routines and remove_routine for requests Afi runs on a schedule.",
+].join("\n");
+
+/** Afi tool output (text and images) as MCP tool-result content. */
+function toMcpContent(out: Awaited<ReturnType<Tool["run"]>>): Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> {
+  if (typeof out === "string") return [{ type: "text", text: out }];
+  return out.map((b) =>
+    b.type === "image" && b.source.type === "base64"
+      ? { type: "image" as const, data: b.source.data, mimeType: b.source.media_type }
+      : { type: "text" as const, text: b.type === "text" ? b.text : "" },
+  );
+}
 
 function summarize(tool: string, input: Record<string, unknown>): string {
   const s = (k: string) => (typeof input[k] === "string" ? (input[k] as string) : "");

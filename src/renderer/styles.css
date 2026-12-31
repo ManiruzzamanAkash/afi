@@ -369,3 +369,57 @@ body.orb-body #root {
   display: grid;
   place-items: center;
 }
+
+/* Settings: memory and routines span both columns. */
+.settings .wide {
+  grid-column: 1 / -1;
+}
+.settings textarea.memory {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px;
+  font: 12px/1.4 ui-monospace, Menlo, monospace;
+  resize: vertical;
+}
+.settings .row {
+  display: flex;
+  gap: 6px;
+}
+.routines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.routines .hint {
+  font-size: 12px;
+  opacity: 0.8;
+}
+.routine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.routine.off {
+  opacity: 0.55;
+}
+.routine .what {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+}
+.routine .when {
+  color: var(--muted);
+  font-size: 12px;
+}
+.routine .prompt {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -541,6 +541,7 @@ export function App() {
             <input type="checkbox" checked={settings.autoApprove} onChange={(e) => save({ autoApprove: e.target.checked })} />
             Run risky actions without asking
           </label>
+          <MemoryAndRoutines />
         </div>
       )}
 
@@ -598,5 +599,68 @@ export function App() {
       </div>
       )}
     </div>
+  );
+}
+
+/** Settings: what Afi remembers about you, and the routines it runs on a schedule. */
+function MemoryAndRoutines() {
+  const [memory, setMemory] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [list, setList] = useState<Awaited<ReturnType<typeof window.afi.routines>>>([]);
+  const [error, setError] = useState("");
+
+  const load = () => {
+    void window.afi.memoryGet().then((m) => {
+      setMemory(m);
+      setDraft(m);
+    });
+    void window.afi.routines().then(setList);
+  };
+  useEffect(load, []);
+
+  const act = (p: Promise<unknown>) =>
+    p.then(load, (e: unknown) => setError(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : String(e)));
+
+  return (
+    <>
+      <label className="wide">
+        What Afi remembers about you
+        <textarea
+          className="memory"
+          rows={4}
+          value={draft}
+          placeholder={"Nothing yet. Tell Afi things like “remember that my shop project is in ~/workspace/shop”."}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        {memory !== null && draft !== memory && (
+          <span className="row">
+            <button onClick={() => act(window.afi.memorySet(draft))}>Save</button>
+            <button onClick={() => setDraft(memory)}>Undo changes</button>
+          </span>
+        )}
+      </label>
+      <div className="wide routines">
+        <div>Routines</div>
+        {list.length === 0 && (
+          <div className="hint">None yet. Ask Afi, for example: “every weekday at 9, check my GitHub pull requests and tell me what needs me”.</div>
+        )}
+        {list.map((r) => (
+          <div key={r.id} className={`routine ${r.enabled ? "" : "off"}`}>
+            <div className="what">
+              <b>{r.name}</b> <span className="when">{r.schedule}</span>
+              <div className="prompt">{r.prompt}</div>
+            </div>
+            <label className="check" title="Say the result out loud">
+              <input type="checkbox" checked={r.speak} onChange={(e) => act(window.afi.routineUpdate(r.id, { speak: e.target.checked }))} />
+              Speak
+            </label>
+            <button onClick={() => act(window.afi.routineUpdate(r.id, { enabled: !r.enabled }))}>{r.enabled ? "Pause" : "Resume"}</button>
+            <button onClick={() => act(window.afi.routineRun(r.id))}>Run now</button>
+            <button title="Delete this routine" onClick={() => act(window.afi.routineRemove(r.id))}>✕</button>
+          </div>
+        ))}
+        {error && <div className="danger">{error}</div>}
+      </div>
+    </>
   );
 }

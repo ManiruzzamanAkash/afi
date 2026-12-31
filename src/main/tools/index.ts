@@ -5,6 +5,7 @@ import { shellTool } from "./shell";
 import { readFileTool, writeFileTool } from "./files";
 import * as mac from "./mac";
 import * as win from "./windows";
+import { AFI_TOOLS } from "./afi";
 
 /** Add a tool here and it is available to Claude. Order is fixed for prompt caching. */
 export const TOOLS: Tool[] = (
@@ -20,6 +21,7 @@ export const TOOLS: Tool[] = (
         readFileTool,
         writeFileTool,
         win.speakTool,
+        ...AFI_TOOLS,
       ]
     : [
         shellTool,
@@ -33,8 +35,12 @@ export const TOOLS: Tool[] = (
         readFileTool,
         writeFileTool,
         mac.speakTool,
+        ...AFI_TOOLS,
       ]
 ) as Tool[];
+
+/** The screenshot tool for this platform (Claude Code gets it through Afi's MCP server). */
+export const SCREENSHOT_TOOL: Tool = (process.platform === "win32" ? win.screenshotTool : mac.screenshotTool) as Tool;
 
 export class ToolRegistry {
   private byName = new Map<string, Tool>();
