@@ -363,3 +363,9 @@ body.orb-body #root {
 .choice.pick { cursor: pointer; justify-content: flex-start; gap: 10px; }
 .choice.pick.on { border-color: var(--accent); }
 .choice.pick input { margin-top: 3px; accent-color: var(--accent); }
+
+/* Collapse the panel back to the floating Helper. */
+.collapse {
+  display: grid;
+  place-items: center;
+}

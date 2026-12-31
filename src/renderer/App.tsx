@@ -437,6 +437,16 @@ export function App() {
           <button onClick={() => { window.afi.reset(); setItems([]); }} title="New conversation">New</button>
         )}
         <button onClick={() => setShowSettings((s) => !s)} title="Settings">⚙</button>
+        <button
+          className="collapse"
+          onClick={() => window.afi.hide()}
+          title="Collapse to the Helper. Afi keeps working; click the Helper to open this again."
+          aria-label="Collapse"
+        >
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M3 5.5 7 9.5 11 5.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
       </div>
 
       {notice && <div className="banner">{notice}</div>}
