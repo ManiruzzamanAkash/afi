@@ -13,6 +13,12 @@ const TRAILING_MS = 3500; // ...unless the sentence clearly isn't finished ("ope
 const UNFINISHED = /\b(and|or|but|so|to|the|a|an|of|for|with|in|on|at|from|my|your|is|are|then|also|um|uh|like|that|which|because)$/;
 const GREET_AFTER_MS = 1200; // "Hey Afi" followed by this much quiet: greet and wait
 const DEFAULT_IDLE_MS = 120_000; // silence this long ends a conversation (0 = never)
+// In a conversation, speech without "Afi" only counts if it starts this soon after Afi
+// last spoke or heard a request. Later speech is usually someone else in the room (or a
+// call, a video) and needs "Afi" in it. The conversation itself stays open for idleMs.
+export const FOLLOW_UP_MS = 12_000;
+// One word on its own is usually a fragment of background talk, except these.
+const ONE_WORD_OK = /^(yes|yeah|yep|yup|no|nope|sure|ok|okay|stop|cancel|wait|thanks|bye|goodbye|continue|go|submit|send|allow|deny)$/;
 
 export type WakeAction =
   | { type: "wake" } // heard "Hey Afi"
@@ -20,6 +26,7 @@ export type WakeAction =
   | { type: "heard"; text: string } // live transcript of the request, for the UI
   | { type: "command"; text: string } // the finished request
   | { type: "timeout" } // greeted, but the user said nothing
+  | { type: "ignored" } // background talk in a conversation: not treated as a request
   | { type: "interrupt" } // the user talked over Afi ("stop", "OK got it"): stop speaking
   | { type: "helper"; cmd: "restart" | "pause" | "resume" };
 
@@ -72,6 +79,8 @@ export class WakeMachine {
   idleMs = DEFAULT_IDLE_MS;
   private lastChange = 0;
   private since = 0;
+  /** The utterance being heard in a conversation started with "Afi". */
+  private addressed = false;
 
   listenForWake(): WakeAction[] {
     this.state = "wake";
@@ -131,7 +140,15 @@ export class WakeMachine {
         if (isInterruption(transcript, this.spoken)) return [...this.pause(), { type: "interrupt" }];
         return transcript.length > 200 ? [{ type: "helper", cmd: "restart" }] : [];
       case "command": {
-        const t = normalize(transcript);
+        let t = normalize(transcript);
+        if (!this.text) {
+          // A new utterance: is it meant for Afi?
+          const rest = afterWakeWord(t);
+          if (rest !== null) this.addressed = true;
+          else if (now - this.since > FOLLOW_UP_MS) return transcript.length > 160 ? [{ type: "helper", cmd: "restart" }] : [];
+          else this.addressed = false;
+        }
+        if (this.addressed) t = afterWakeWord(t) ?? t;
         if (t !== this.text) {
           this.text = t;
           this.lastChange = now;
@@ -155,7 +172,14 @@ export class WakeMachine {
       }
     }
     if (this.state === "command") {
-      if (this.text && this.quiet(now)) return this.finish();
+      if (this.text && this.quiet(now)) {
+        // A lone word nobody addressed to Afi ("kurt", "product"): ignore it, keep listening.
+        if (!this.addressed && !this.text.includes(" ") && !ONE_WORD_OK.test(this.text)) {
+          this.text = "";
+          return [{ type: "ignored" }, { type: "helper", cmd: "restart" }];
+        }
+        return this.finish();
+      }
       if (!this.text && this.idle(now)) return [{ type: "timeout" }, ...this.listenForWake()];
     }
     return [];

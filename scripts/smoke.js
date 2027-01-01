@@ -85,5 +85,36 @@ function scriptedModel() {
     console.log(`agent loop ok (confirm ${allow ? "allowed" : "denied"})`);
   }
   fs.unlinkSync(target);
+
+  // Something the user adds while the task runs reaches Claude at its next step,
+  // and a message added after the last step gets its own turn.
+  {
+    const requests = [];
+    let turn = 0;
+    let agent;
+    const model = {
+      async run(params, onText) {
+        requests.push(JSON.parse(JSON.stringify(params)));
+        turn++;
+        const msg = (content, stop_reason) => ({ id: `m${turn}`, type: "message", role: "assistant", model: "fake", content, stop_reason, usage: {} });
+        if (turn === 1) {
+          agent.inject("also open Facebook");
+          return msg([{ type: "tool_use", id: "i1", name: "run_shell", input: { command: "pwd" } }], "tool_use");
+        }
+        if (turn === 2) agent.inject("and show me before you submit");
+        onText("ok");
+        return msg([{ type: "text", text: "ok" }], "end_turn");
+      },
+    };
+    agent = new Agent(model, registry, () => settings);
+    assert.equal(agent.inject("nothing runs"), false);
+    await agent.send("submit the standup", () => {}, async () => true);
+    assert.equal(requests.length, 3);
+    const flat = (m) => JSON.stringify(m.content);
+    assert.match(flat(requests[1].messages.at(-1)), /tool_result.*also open Facebook/);
+    assert.match(flat(requests[2].messages.at(-1)), /show me before you submit/);
+    assert.equal(agent.inject("late"), false, "nothing runs after the task");
+    console.log("agent takes messages mid-task ok");
+  }
   console.log(`tools: ${defs.map((d) => d.name).join(", ")}`);
 })().catch((e) => { console.error(e); process.exit(1); });

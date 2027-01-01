@@ -11,7 +11,7 @@ import { SCREENSHOT_TOOL } from "./tools";
 import type { Tool } from "./tools/types";
 
 // Types only; the SDK itself is an ES module, loaded with import() below.
-import type { CanUseTool, Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { CanUseTool, Options, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
 /**
  * Runs Afi's requests through the user's own Claude Code installation, so they
@@ -35,6 +35,16 @@ export class ClaudeCodeEngine {
 
   stop(): void {
     this.abort?.abort();
+  }
+
+  /** Set while a task runs: adds a user message to it. */
+  private addMessage: ((text: string) => void) | null = null;
+
+  /** Add something the user said to the task that is running. False when nothing runs. */
+  inject(text: string): boolean {
+    if (!this.addMessage) return false;
+    this.addMessage(text);
+    return true;
   }
 
   reset(): void {
@@ -111,7 +121,34 @@ export class ClaudeCodeEngine {
     };
 
     const toolNames = new Map<string, string>();
-    for await (const msg of query({ prompt: text, options }) as AsyncIterable<SDKMessage>) {
+    // Streaming input: the first message, plus anything the user adds while Claude works
+    // ("before you submit, show me first"). The input ends once every message is answered.
+    const pending: string[] = [text];
+    let closed = false;
+    let wakeInput: (() => void) | null = null;
+    this.addMessage = (t) => {
+      pending.push(`(The user added, while you were working:) ${t}`);
+      wakeInput?.();
+    };
+    const close = () => {
+      closed = true;
+      this.addMessage = null;
+      wakeInput?.();
+    };
+    abort.signal.addEventListener("abort", close);
+    async function* input(): AsyncGenerator<SDKUserMessage> {
+      while (true) {
+        while (pending.length) {
+          yield { type: "user", message: { role: "user", content: pending.shift()! }, parent_tool_use_id: null, priority: "next" };
+        }
+        if (closed) return;
+        await new Promise<void>((r) => (wakeInput = r));
+        wakeInput = null;
+      }
+    }
+
+    try {
+    for await (const msg of query({ prompt: input(), options }) as AsyncIterable<SDKMessage>) {
       if ("session_id" in msg && msg.session_id) this.sessionId = msg.session_id;
       if (msg.type === "stream_event" && msg.parent_tool_use_id === null) {
         const ev = msg.event;
@@ -138,7 +175,13 @@ export class ClaudeCodeEngine {
           const errors = "errors" in msg && Array.isArray(msg.errors) ? msg.errors.join("\n") : "";
           throw new Error(errors || `Claude Code stopped (${msg.subtype}).`);
         }
+        // Claude often answers a message added mid-task in the same turn, so count no
+        // turns: once a turn ends with nothing left to send, the conversation is done.
+        if (!pending.length) close();
       }
+    }
+    } finally {
+      close();
     }
   }
 }

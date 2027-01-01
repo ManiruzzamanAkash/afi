@@ -385,6 +385,9 @@ async function onWake(a: WakeAction): Promise<void> {
       emit({ type: "voice", state: "idle" });
       voiceAnswer?.("");
       break;
+    case "ignored":
+      emit({ type: "voice", state: "listening" }); // clear the stray words from the orb
+      break;
     case "command":
       emit({ type: "voice", state: "idle" });
       if (voiceAnswer) {
@@ -404,7 +407,8 @@ const queue: string[] = [];
 /**
  * Handle one finished spoken sentence. Afi keeps listening the whole time, even
  * while it works: "stop" cancels the task, "show me" opens the panel, and anything
- * else said during a task is queued and runs next.
+ * else said during a task goes to that task at once ("also open Facebook", "show me
+ * before you submit"), so Claude can do both. If the task can't take it, it is queued.
  */
 async function onVoiceCommand(text: string): Promise<void> {
   const listen = () => {
@@ -431,7 +435,9 @@ async function onVoiceCommand(text: string): Promise<void> {
   }
   listen();
   if (anyBusy()) {
-    queue.push(text);
+    const running = engines.find((e) => e.busy);
+    if (running?.inject(text)) emit({ type: "user", text });
+    else queue.push(text);
     playSound("queued"); // "noted", without talking
     return;
   }
@@ -507,7 +513,12 @@ function stopSpeaking(): void {
 }
 
 function wireIpc(): void {
-  ipcMain.handle("afi:send", (_e, text: string) => runRequest(text, false));
+  ipcMain.handle("afi:send", (_e, text: string) => {
+    // Typed while a task runs: add it to that task, as with speech.
+    const running = engines.find((e) => e.busy);
+    if (running?.inject(text)) return void emit({ type: "user", text });
+    return runRequest(text, false);
+  });
   ipcMain.handle("afi:confirm", (_e, id: string, allow: boolean, always?: boolean) => {
     const rule = pendingRules.get(id);
     if (allow && always && rule) {

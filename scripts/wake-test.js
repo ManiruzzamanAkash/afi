@@ -104,3 +104,32 @@ assert.deepEqual(kinds(m.onTranscript("once upon a time stop", 500)), ["interrup
 assert.equal(m.state, "paused");
 
 console.log("wake word ok");
+
+// Background talk in a conversation. Speech without "Afi" counts only right after Afi
+// spoke; a lone word that isn't a reply ("kurt") is ignored; "Afi ..." always works.
+{
+  const { FOLLOW_UP_MS } = require("../dist/main/wake");
+  const w = new WakeMachine();
+  w.idleMs = 300_000;
+  w.listenForCommand(0);
+  assert.deepEqual(kinds(w.onTranscript("kurt", 1000)), ["heard:kurt"]);
+  assert.deepEqual(kinds(w.tick(3100)), ["ignored"]);
+  assert.equal(w.state, "command");
+  assert.deepEqual(kinds(w.onTranscript("yes", 4000)), ["heard:yes"]);
+  assert.deepEqual(kinds(w.tick(6100)), ["command:yes"]);
+  w.listenForCommand(10_000);
+  assert.deepEqual(kinds(w.onTranscript("go to Facebook", 12_000)), ["heard:go to facebook"]);
+  assert.deepEqual(kinds(w.tick(14_100)), ["command:go to facebook"]);
+  w.listenForCommand(20_000);
+  const late = 20_000 + FOLLOW_UP_MS + 1000;
+  assert.deepEqual(kinds(w.onTranscript("my ChatGPT is the hundred dollar subscription", late)), [], "someone else talking, later");
+  assert.deepEqual(kinds(w.tick(late + 5000)), []);
+  assert.deepEqual(kinds(w.onTranscript("my ChatGPT is the hundred dollar subscription Afi open Slack", late + 6000)), ["heard:open slack"]);
+  assert.deepEqual(kinds(w.tick(late + 8100)), ["command:open slack"]);
+  w.listenForCommand(100_000);
+  assert.deepEqual(kinds(w.onTranscript("Afi", 130_000)), ["heard:"].slice(0, 0));
+  assert.deepEqual(kinds(w.onTranscript("Afi stop", 130_500)), ["heard:stop"]);
+  assert.deepEqual(kinds(w.tick(132_600)), ["command:stop"]);
+  console.log("background talk ignored ok");
+}
+

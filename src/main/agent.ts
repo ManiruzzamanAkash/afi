@@ -79,6 +79,24 @@ export class Agent {
     this.stop();
     this.abort = null;
     this.history = [];
+    this.inbox = [];
+  }
+
+  /** Messages the user added while this task runs; they reach Claude at its next step. */
+  private inbox: string[] = [];
+
+  /** Add something the user said to the task that is running. False when nothing runs. */
+  inject(text: string): boolean {
+    if (!this.abort) return false;
+    this.inbox.push(text);
+    return true;
+  }
+
+  private takeInbox(): string | null {
+    if (!this.inbox.length) return null;
+    const text = this.inbox.map((t) => `(The user added, while you were working:) ${t}`).join("\n");
+    this.inbox = [];
+    return text;
   }
 
   async send(text: string, emit: (e: AgentEvent) => void, confirm: ConfirmFn, opts: SendOptions = {}): Promise<void> {
@@ -138,7 +156,12 @@ export class Agent {
       if (message.stop_reason === "pause_turn") continue;
 
       const uses = message.content.filter((b): b is ToolUse => b.type === "tool_use");
-      if (uses.length === 0) return;
+      if (uses.length === 0) {
+        const added = this.takeInbox();
+        if (!added) return;
+        history.push({ role: "user", content: added });
+        continue;
+      }
       if (message.stop_reason === "max_tokens") {
         // Never run a tool on input that was cut off; tell Claude instead.
         history.push({
@@ -152,8 +175,9 @@ export class Agent {
       for (const use of uses) {
         results.push(signal.aborted ? errorResult(use.id, "Cancelled by the user.") : await this.runTool(use, emit, confirm, signal));
       }
-      // All results go back in one user message.
-      history.push({ role: "user", content: results });
+      // All results go back in one user message, with anything the user added meanwhile.
+      const added = this.takeInbox();
+      history.push({ role: "user", content: added ? [...results, { type: "text", text: added }] : results });
       if (signal.aborted) throw new Error("Stopped.");
     }
     throw new Error("Stopped after 40 steps without finishing.");
